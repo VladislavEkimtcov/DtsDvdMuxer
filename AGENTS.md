@@ -40,3 +40,11 @@
   - In PowerShell (`pwsh` / `powershell`), pipe or capture output (`& .\DtsDvdMuxer.exe run ... --json | Out-String`) or use `Start-Process -Wait`, otherwise PowerShell does not wait on GUI-subsystem EXEs.
 - SurCode UI automation briefly launches `surcodedvd.exe` on the active desktop session, clicks `Encode`, monitors progress until completion, terminates it, and restores all `HKCU\Software\Minnetonka Audio Software\SurCode DVD-DTS\OPTIONS` registry values in `finally`. Avoid running two SurCode jobs concurrently.
 - Plain core `.dts` (without HD/MA/HRA/Express/DTS:X addons) and valid DVD `.ac3` (`<= 448 kbps`, `48000 Hz`) are accepted as direct passthrough streams without SurCode conversion. All tracks in one title must share the same audio format family (`DTS` or `AC3`), channel count, and sample rate.
+
+## Development & Release Policy
+
+- **Instant Push & Release**: Do not leave completed features or fixes sitting locally. After any large chunk of work is finished and verified:
+  1. Build `Release` cleanly via `%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\MSBuild.exe DtsDvdMuxer.csproj /p:Configuration=Release /v:minimal`.
+  2. Compile and run `tests\UnitTests.cs` (`csc.exe` + `UnitTests.exe`) and confirm all tests pass.
+  3. Commit and immediately push to `origin/main`.
+  4. Immediately publish a new GitHub Release tag (e.g., `gh release create vX.Y.Z bin\Release\DtsDvdMuxer.exe ...`) with changelog notes and the freshly compiled single-file binary attached.
