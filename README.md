@@ -31,7 +31,7 @@ Engineered directly against `AudioMuxer.exe` behavior so generated elementary st
   - `HCenc_023.exe` (`-aspectratio 16:9 -maxbitrate min(4000, 8000 - kbps) -cq_maxbitrate 5 -dc_prec 9 -profile fast -noscene -closedgops -progressive -matrix mpeg -wait 0`).
   - `BatchMux.exe` + `MuxMan.exe` (`-vidmode PS_LB`, `-palette MuxMan.Palette.txt`, `-a1lang en -a1ext 1`, automatic temp VTS staging if output path exceeds BatchMux's ~120-char path limit).
   - `ImgBurn.exe` (`/VOLUMELABEL "DVD" /FILESYSTEM "ISO9660 + UDF" /UDFREVISION "1.02"`).
-  - `VIDEO_TS` is an intermediate: once the ISO is built successfully it is deleted, leaving only the `.iso`. It is kept with `--no-iso` or `--keep-temp`.
+  - `VIDEO_TS` is an intermediate: once the ISO is built successfully it is deleted along with ImgBurn's `.mds` sidecar, leaving only the `.iso`. Use `--keep-temp` to retain both, or `--no-iso` to author `VIDEO_TS` only.
 
 ## Runtime Prerequisites
 

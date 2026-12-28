@@ -507,9 +507,18 @@ namespace DtsDvdMuxer.Core
                         if (!string.IsNullOrEmpty(isoParent)) Directory.CreateDirectory(isoParent);
                         File.Copy(plan.StagingIsoPath, plan.IsoPath, true);
                     }
-                    if (!req.KeepTemp && RemoveIntermediateVideoTs(plan.StagingVideoTsDir, plan.IsoPath, logger))
+                    if (!req.KeepTemp)
                     {
-                        report.VideoTsDir = null;
+                        if (RemoveIntermediateVideoTs(plan.StagingVideoTsDir, plan.IsoPath, logger))
+                        {
+                            report.VideoTsDir = null;
+                        }
+                        // ImgBurn writes an .mds descriptor beside the ISO; the ISO is complete without it.
+                        try { File.Delete(mdsPath); }
+                        catch (Exception ex)
+                        {
+                            if (logger != null) logger.Log("Could not remove " + mdsPath + ": " + ex.Message);
+                        }
                     }
                     report.StepTimingsMs["build_iso"] = stageWatch.ElapsedMilliseconds;
                 }
