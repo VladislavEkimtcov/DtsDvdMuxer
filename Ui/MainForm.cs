@@ -85,245 +85,263 @@ namespace DtsDvdMuxer.Ui
 
         private void InitializeLayout()
         {
+            // All literal sizes below are logical (96 DPI) pixels. AutoScaleMode.Dpi multiplies them by the
+            // system scale factor when layout resumes; text-bearing controls size themselves to their font.
+            SuspendLayout();
+            AutoScaleDimensions = new SizeF(96f, 96f);
+            AutoScaleMode = AutoScaleMode.Dpi;
+
             Text = "DtsDvdMuxer — SurCode DTS / AC3 to DVD ISO";
-            Size = new Size(1120, 740);
-            MinimumSize = new Size(920, 620);
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Segoe UI", 9f, FontStyle.Regular);
             BackColor = Color.FromArgb(245, 246, 248);
 
             // Top profile strip showing locked AudioMuxer-matching parameters
-            Panel header = new Panel();
+            TableLayoutPanel header = NewTable(2);
             header.Dock = DockStyle.Top;
-            header.Height = 42;
+            header.AutoSize = true;
             header.BackColor = Color.FromArgb(28, 35, 45);
-            header.Padding = new Padding(12, 8, 12, 8);
+            header.Padding = new Padding(10, 5, 10, 5);
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             Label lblProfile = new Label();
-            lblProfile.AutoSize = false;
             lblProfile.Dock = DockStyle.Fill;
+            lblProfile.AutoEllipsis = true;
             lblProfile.ForeColor = Color.White;
             lblProfile.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
             lblProfile.TextAlign = ContentAlignment.MiddleLeft;
             lblProfile.Text = "Pipeline: WAV->1536k DTS or direct DTS/AC3 -> DVD NTSC 16:9 (853->720x480) -> Baked Arial 36pt Shadow -> VIDEO_TS + DVD.iso";
 
-            _btnDoctor = new Button();
-            _btnDoctor.Text = "Check Tools";
-            _btnDoctor.Width = 96;
-            _btnDoctor.Dock = DockStyle.Right;
+            _btnDoctor = NewButton("Check Tools");
             _btnDoctor.FlatStyle = FlatStyle.Flat;
             _btnDoctor.BackColor = Color.FromArgb(52, 66, 84);
             _btnDoctor.ForeColor = Color.White;
 
-            header.Controls.Add(lblProfile);
-            header.Controls.Add(_btnDoctor);
-            Controls.Add(header);
+            header.Controls.Add(lblProfile, 0, 0);
+            header.Controls.Add(_btnDoctor, 1, 0);
 
             // Main container
-            TableLayoutPanel root = new TableLayoutPanel();
+            TableLayoutPanel root = NewTable(2);
             root.Dock = DockStyle.Fill;
-            root.ColumnCount = 2;
-            root.RowCount = 2;
-            root.Padding = new Padding(10);
+            root.Padding = new Padding(8);
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42f));
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58f));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 72f));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 28f));
 
-            // Left panel: Cover Image + Preview + Album Metadata + Paths
-            Panel leftPanel = BuildLeftPanel();
-            root.Controls.Add(leftPanel, 0, 0);
-
-            // Right panel: Tracks grid + controls
-            Panel rightPanel = BuildRightPanel();
-            root.Controls.Add(rightPanel, 1, 0);
-
-            // Bottom panel: Execute controls + Progress + Log
-            Panel bottomPanel = BuildBottomPanel();
-            root.SetColumnSpan(bottomPanel, 2);
+            // Left: cover, preview, metadata, paths. Right: tracks. Bottom: actions, progress, log.
+            root.Controls.Add(BuildLeftPanel(), 0, 0);
+            root.Controls.Add(BuildRightPanel(), 1, 0);
+            Control bottomPanel = BuildBottomPanel();
             root.Controls.Add(bottomPanel, 0, 1);
+            root.SetColumnSpan(bottomPanel, 2);
 
             Controls.Add(root);
-            root.BringToFront();
+            Controls.Add(header);
+
+            ResumeLayout(false);
+            PerformLayout();
+            ApplyInitialWindowSize();
         }
 
-        private Panel BuildLeftPanel()
+        /// <summary>
+        /// Sizes the window for the current DPI, never exceeding the work area
+        /// (e.g. 4K at 300% has only about 1217x720 logical pixels available).
+        /// </summary>
+        private void ApplyInitialWindowSize()
         {
-            Panel panel = new Panel();
+            float scale;
+            // Use the screen DC: CreateGraphics() would create the window handle (and center it) before it is sized.
+            using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
+            {
+                scale = g.DpiX / 96f;
+            }
+            // CenterScreen opens on the monitor containing the cursor.
+            Size available = Screen.FromPoint(Cursor.Position).WorkingArea.Size;
+            MinimumSize = FitWithin(920, 620, scale, available);
+            Size = FitWithin(1120, 740, scale, available);
+        }
+
+        private static Size FitWithin(int logicalWidth, int logicalHeight, float scale, Size available)
+        {
+            return new Size(
+                Math.Min((int)Math.Round(logicalWidth * scale), available.Width),
+                Math.Min((int)Math.Round(logicalHeight * scale), available.Height));
+        }
+
+        private static TableLayoutPanel NewTable(int columns)
+        {
+            TableLayoutPanel table = new TableLayoutPanel();
+            table.ColumnCount = columns;
+            table.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            return table;
+        }
+
+        private static Button NewButton(string text)
+        {
+            Button button = new Button();
+            button.Text = text;
+            button.AutoSize = true;
+            button.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            button.Padding = new Padding(4, 1, 4, 1);
+            button.Margin = new Padding(2);
+            button.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            return button;
+        }
+
+        private static FlowLayoutPanel NewButtonRow(params Control[] controls)
+        {
+            FlowLayoutPanel row = new FlowLayoutPanel();
+            row.Dock = DockStyle.Fill;
+            row.AutoSize = true;
+            row.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            row.WrapContents = true;
+            row.Margin = Padding.Empty;
+            row.Controls.AddRange(controls);
+            return row;
+        }
+
+        private static TextBox AddFieldRow(TableLayoutPanel table, int row, string caption, Button button)
+        {
+            Label label = new Label();
+            label.Text = caption;
+            label.AutoSize = true;
+            label.Anchor = AnchorStyles.Left;
+            table.Controls.Add(label, 0, row);
+
+            TextBox box = new TextBox();
+            box.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            box.Margin = new Padding(2);
+            table.Controls.Add(box, 1, row);
+
+            if (button != null)
+            {
+                table.Controls.Add(button, 2, row);
+            }
+            else
+            {
+                table.SetColumnSpan(box, 2);
+            }
+            return box;
+        }
+
+        private Control BuildLeftPanel()
+        {
+            TableLayoutPanel panel = NewTable(3);
             panel.Dock = DockStyle.Fill;
             panel.Padding = new Padding(6);
             panel.BackColor = Color.White;
             panel.BorderStyle = BorderStyle.FixedSingle;
+            panel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            panel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            for (int i = 0; i < 9; i++)
+            {
+                // The preview (row 2) absorbs whatever height the other rows leave over.
+                panel.RowStyles.Add(i == 2 ? new RowStyle(SizeType.Percent, 100f) : new RowStyle(SizeType.AutoSize));
+            }
 
-            int y = 10;
             Label lblCover = new Label();
             lblCover.Text = "Album Cover Image (drag image here or onto preview):";
-            lblCover.Location = new Point(10, y);
+            lblCover.Dock = DockStyle.Fill;
             lblCover.AutoSize = true;
             lblCover.Font = new Font(Font, FontStyle.Bold);
-            panel.Controls.Add(lblCover);
-            y += 22;
+            panel.Controls.Add(lblCover, 0, 0);
+            panel.SetColumnSpan(lblCover, 3);
+
+            TableLayoutPanel coverRow = NewTable(3);
+            coverRow.Dock = DockStyle.Fill;
+            coverRow.AutoSize = true;
+            coverRow.Margin = Padding.Empty;
+            coverRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            coverRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            coverRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            coverRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             _txtCoverPath = new TextBox();
-            _txtCoverPath.Location = new Point(10, y);
-            _txtCoverPath.Width = 275;
-            _txtCoverPath.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _txtCoverPath.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             _txtCoverPath.AllowDrop = true;
-            panel.Controls.Add(_txtCoverPath);
-
-            _btnBrowseCover = new Button();
-            _btnBrowseCover.Text = "Browse...";
-            _btnBrowseCover.Location = new Point(292, y - 1);
-            _btnBrowseCover.Width = 72;
-            _btnBrowseCover.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            panel.Controls.Add(_btnBrowseCover);
-
-            _btnClearCover = new Button();
-            _btnClearCover.Text = "Clear";
-            _btnClearCover.Location = new Point(368, y - 1);
-            _btnClearCover.Width = 54;
-            _btnClearCover.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            panel.Controls.Add(_btnClearCover);
-            y += 30;
+            _btnBrowseCover = NewButton("Browse...");
+            _btnClearCover = NewButton("Clear");
+            coverRow.Controls.Add(_txtCoverPath, 0, 0);
+            coverRow.Controls.Add(_btnBrowseCover, 1, 0);
+            coverRow.Controls.Add(_btnClearCover, 2, 0);
+            panel.Controls.Add(coverRow, 0, 1);
+            panel.SetColumnSpan(coverRow, 3);
 
             _picPreview = new PictureBox();
-            _picPreview.Location = new Point(10, y);
-            _picPreview.Size = new Size(412, 232);
-            _picPreview.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _picPreview.Dock = DockStyle.Fill;
             _picPreview.SizeMode = PictureBoxSizeMode.Zoom;
             _picPreview.BackColor = Color.Black;
             _picPreview.BorderStyle = BorderStyle.FixedSingle;
             _picPreview.AllowDrop = true;
-            panel.Controls.Add(_picPreview);
-            y += 236;
+            panel.Controls.Add(_picPreview, 0, 2);
+            panel.SetColumnSpan(_picPreview, 3);
 
             _lblPreviewCaption = new Label();
-            _lblPreviewCaption.Location = new Point(10, y);
-            _lblPreviewCaption.Size = new Size(412, 18);
-            _lblPreviewCaption.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _lblPreviewCaption.Dock = DockStyle.Fill;
+            _lblPreviewCaption.AutoSize = true;
             _lblPreviewCaption.ForeColor = Color.DimGray;
             _lblPreviewCaption.Text = "Live 853x480 slide preview (select any track row on the right)";
-            panel.Controls.Add(_lblPreviewCaption);
-            y += 24;
+            panel.Controls.Add(_lblPreviewCaption, 0, 3);
+            panel.SetColumnSpan(_lblPreviewCaption, 3);
 
-            Label lblArtist = new Label();
-            lblArtist.Text = "Artist:";
-            lblArtist.Location = new Point(10, y + 3);
-            lblArtist.Width = 65;
-            panel.Controls.Add(lblArtist);
-
-            _txtArtist = new TextBox();
-            _txtArtist.Location = new Point(80, y);
-            _txtArtist.Width = 342;
-            _txtArtist.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            panel.Controls.Add(_txtArtist);
-            y += 28;
-
-            Label lblAlbum = new Label();
-            lblAlbum.Text = "Album:";
-            lblAlbum.Location = new Point(10, y + 3);
-            lblAlbum.Width = 65;
-            panel.Controls.Add(lblAlbum);
-
-            _txtAlbum = new TextBox();
-            _txtAlbum.Location = new Point(80, y);
-            _txtAlbum.Width = 342;
-            _txtAlbum.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            panel.Controls.Add(_txtAlbum);
-            y += 28;
-
-            Label lblOut = new Label();
-            lblOut.Text = "Output Dir:";
-            lblOut.Location = new Point(10, y + 3);
-            lblOut.Width = 68;
-            panel.Controls.Add(lblOut);
-
-            _txtOutDir = new TextBox();
-            _txtOutDir.Location = new Point(80, y);
-            _txtOutDir.Width = 264;
-            _txtOutDir.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            panel.Controls.Add(_txtOutDir);
-
-            _btnBrowseOutDir = new Button();
-            _btnBrowseOutDir.Text = "Folder...";
-            _btnBrowseOutDir.Location = new Point(350, y - 1);
-            _btnBrowseOutDir.Width = 72;
-            _btnBrowseOutDir.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            panel.Controls.Add(_btnBrowseOutDir);
-            y += 28;
-
-            Label lblDts = new Label();
-            lblDts.Text = "DTS Dir:";
-            lblDts.Location = new Point(10, y + 3);
-            lblDts.Width = 68;
-            panel.Controls.Add(lblDts);
-
-            _txtDtsDir = new TextBox();
-            _txtDtsDir.Location = new Point(80, y);
-            _txtDtsDir.Width = 264;
-            _txtDtsDir.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            panel.Controls.Add(_txtDtsDir);
-
-            _btnBrowseDtsDir = new Button();
-            _btnBrowseDtsDir.Text = "Folder...";
-            _btnBrowseDtsDir.Location = new Point(350, y - 1);
-            _btnBrowseDtsDir.Width = 72;
-            _btnBrowseDtsDir.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            panel.Controls.Add(_btnBrowseDtsDir);
-            y += 28;
+            _btnBrowseOutDir = NewButton("Folder...");
+            _btnBrowseDtsDir = NewButton("Folder...");
+            _txtArtist = AddFieldRow(panel, 4, "Artist:", null);
+            _txtAlbum = AddFieldRow(panel, 5, "Album:", null);
+            _txtOutDir = AddFieldRow(panel, 6, "Output Dir:", _btnBrowseOutDir);
+            _txtDtsDir = AddFieldRow(panel, 7, "DTS Dir:", _btnBrowseDtsDir);
 
             _chkOverwriteDts = new CheckBox();
             _chkOverwriteDts.Text = "Overwrite existing .dts files";
             _chkOverwriteDts.Checked = true;
             _chkOverwriteDts.AutoSize = true;
-            _chkOverwriteDts.Location = new Point(10, y);
-            panel.Controls.Add(_chkOverwriteDts);
 
             _chkBuildIso = new CheckBox();
             _chkBuildIso.Text = "Create DVD.iso (ImgBurn)";
             _chkBuildIso.Checked = true;
             _chkBuildIso.AutoSize = true;
-            _chkBuildIso.Location = new Point(215, y);
-            panel.Controls.Add(_chkBuildIso);
 
-            // Ensure anchors align properly with initial width
-            panel.Size = new Size(440, 470);
+            FlowLayoutPanel options = NewButtonRow(_chkOverwriteDts, _chkBuildIso);
+            panel.Controls.Add(options, 0, 8);
+            panel.SetColumnSpan(options, 3);
+            panel.RowCount = 9;
             return panel;
         }
 
-        private Panel BuildRightPanel()
+        private Control BuildRightPanel()
         {
-            Panel panel = new Panel();
+            TableLayoutPanel panel = NewTable(1);
             panel.Dock = DockStyle.Fill;
-            panel.Padding = new Padding(8);
+            panel.Padding = new Padding(6);
             panel.BackColor = Color.White;
             panel.BorderStyle = BorderStyle.FixedSingle;
+            panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            panel.RowCount = 3;
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
             Label lblTracks = new Label();
             lblTracks.Text = "Tracks (drag WAV/FLAC to convert, or core .dts/.ac3 directly; edit Title / # inline):";
-            lblTracks.Dock = DockStyle.Top;
-            lblTracks.Height = 22;
+            lblTracks.Dock = DockStyle.Fill;
+            lblTracks.AutoSize = true;
             lblTracks.Font = new Font(Font, FontStyle.Bold);
 
-            FlowLayoutPanel toolbar = new FlowLayoutPanel();
-            toolbar.Dock = DockStyle.Top;
-            toolbar.Height = 36;
-            toolbar.WrapContents = false;
-
-            _btnAddFiles = new Button { Text = "+ Add Audio", Width = 96, Height = 28 };
-            _btnUp = new Button { Text = "Up", Width = 50, Height = 28 };
-            _btnDown = new Button { Text = "Down", Width = 54, Height = 28 };
-            _btnRemove = new Button { Text = "Remove", Width = 68, Height = 28 };
-            _btnClearTracks = new Button { Text = "Clear", Width = 56, Height = 28 };
-            _btnAutoNumbers = new Button { Text = "Auto # (01..)", Width = 88, Height = 28 };
-            _btnClearNumbers = new Button { Text = "Clear #", Width = 64, Height = 28 };
-            _btnTitlesFromNames = new Button { Text = "Reset Titles", Width = 86, Height = 28 };
-
-            toolbar.Controls.AddRange(new Control[]
-            {
+            _btnAddFiles = NewButton("+ Add Audio");
+            _btnUp = NewButton("Up");
+            _btnDown = NewButton("Down");
+            _btnRemove = NewButton("Remove");
+            _btnClearTracks = NewButton("Clear");
+            _btnAutoNumbers = NewButton("Auto # (01..)");
+            _btnClearNumbers = NewButton("Clear #");
+            _btnTitlesFromNames = NewButton("Reset Titles");
+            FlowLayoutPanel toolbar = NewButtonRow(
                 _btnAddFiles, _btnUp, _btnDown, _btnRemove, _btnClearTracks,
-                _btnAutoNumbers, _btnClearNumbers, _btnTitlesFromNames
-            });
+                _btnAutoNumbers, _btnClearNumbers, _btnTitlesFromNames);
 
             _gridTracks = new DataGridView();
             _gridTracks.Dock = DockStyle.Fill;
@@ -335,6 +353,10 @@ namespace DtsDvdMuxer.Ui
             _gridTracks.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
             _gridTracks.AllowDrop = true;
             _gridTracks.BackgroundColor = Color.White;
+            // DataGridView row heights are not covered by auto-scaling; derive them from the font.
+            _gridTracks.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+            _gridTracks.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.False;
+            _gridTracks.RowTemplate.Height = Font.Height * 3 / 2;
 
             DataGridViewTextBoxColumn colIdx = new DataGridViewTextBoxColumn { HeaderText = "Idx", ReadOnly = true, FillWeight = 10 };
             DataGridViewTextBoxColumn colNum = new DataGridViewTextBoxColumn { HeaderText = "Track #", ReadOnly = false, FillWeight = 16 };
@@ -343,62 +365,52 @@ namespace DtsDvdMuxer.Ui
             DataGridViewTextBoxColumn colFile = new DataGridViewTextBoxColumn { HeaderText = "Source File", ReadOnly = true, FillWeight = 32 };
             _gridTracks.Columns.AddRange(new DataGridViewColumn[] { colIdx, colNum, colTitle, colDur, colFile });
 
-            panel.Controls.Add(_gridTracks);
-            panel.Controls.Add(toolbar);
-            panel.Controls.Add(lblTracks);
+            panel.Controls.Add(lblTracks, 0, 0);
+            panel.Controls.Add(toolbar, 0, 1);
+            panel.Controls.Add(_gridTracks, 0, 2);
             return panel;
         }
 
-        private Panel BuildBottomPanel()
+        private Control BuildBottomPanel()
         {
-            Panel panel = new Panel();
+            TableLayoutPanel panel = NewTable(2);
             panel.Dock = DockStyle.Fill;
-            panel.Padding = new Padding(4);
+            panel.Margin = Padding.Empty;
+            panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 32f));
+            panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 68f));
+            panel.RowCount = 3;
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
-            Panel actionRow = new Panel();
-            actionRow.Dock = DockStyle.Top;
-            actionRow.Height = 38;
-
-            _btnBuildAll = new Button
-            {
-                Text = "Build DTS + DVD + ISO",
-                Width = 170,
-                Height = 30,
-                Location = new Point(0, 4),
-                BackColor = Color.FromArgb(24, 110, 195),
-                ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat,
-                Font = new Font(Font, FontStyle.Bold)
-            };
-            _btnConvertOnly = new Button { Text = "Convert WAV -> DTS Only", Width = 160, Height = 30, Location = new Point(178, 4) };
-            _btnCancel = new Button { Text = "Cancel", Width = 80, Height = 30, Location = new Point(346, 4), Enabled = false };
-            _btnLoadJson = new Button { Text = "Load Job JSON...", Width = 118, Height = 30, Location = new Point(450, 4) };
-            _btnSaveJson = new Button { Text = "Export Job JSON...", Width = 126, Height = 30, Location = new Point(574, 4) };
-            _btnOpenOutput = new Button { Text = "Open Output", Width = 98, Height = 30, Location = new Point(706, 4), Enabled = false };
-
-            actionRow.Controls.AddRange(new Control[]
-            {
-                _btnBuildAll, _btnConvertOnly, _btnCancel, _btnLoadJson, _btnSaveJson, _btnOpenOutput
-            });
-
-            Panel statusRow = new Panel();
-            statusRow.Dock = DockStyle.Top;
-            statusRow.Height = 26;
+            _btnBuildAll = NewButton("Build DTS + DVD + ISO");
+            _btnBuildAll.BackColor = Color.FromArgb(24, 110, 195);
+            _btnBuildAll.ForeColor = Color.White;
+            _btnBuildAll.FlatStyle = FlatStyle.Flat;
+            _btnBuildAll.Font = new Font(Font, FontStyle.Bold);
+            _btnConvertOnly = NewButton("Convert WAV -> DTS Only");
+            _btnCancel = NewButton("Cancel");
+            _btnCancel.Enabled = false;
+            _btnLoadJson = NewButton("Load Job JSON...");
+            _btnSaveJson = NewButton("Export Job JSON...");
+            _btnOpenOutput = NewButton("Open Output");
+            _btnOpenOutput.Enabled = false;
+            FlowLayoutPanel actionRow = NewButtonRow(
+                _btnBuildAll, _btnConvertOnly, _btnCancel, _btnLoadJson, _btnSaveJson, _btnOpenOutput);
 
             _progressBar = new ProgressBar();
-            _progressBar.Location = new Point(0, 4);
-            _progressBar.Size = new Size(340, 18);
+            _progressBar.Height = 18;
+            _progressBar.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             _progressBar.Minimum = 0;
             _progressBar.Maximum = 100;
 
+            // Fixed one-line height so long messages end in an ellipsis instead of pushing the log down.
             _lblStatus = new Label();
-            _lblStatus.Location = new Point(350, 4);
-            _lblStatus.Width = 720;
-            _lblStatus.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _lblStatus.Height = 20;
+            _lblStatus.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            _lblStatus.AutoEllipsis = true;
+            _lblStatus.TextAlign = ContentAlignment.MiddleLeft;
             _lblStatus.Text = "Ready.";
-
-            statusRow.Controls.Add(_progressBar);
-            statusRow.Controls.Add(_lblStatus);
 
             _txtLog = new TextBox();
             _txtLog.Dock = DockStyle.Fill;
@@ -409,9 +421,12 @@ namespace DtsDvdMuxer.Ui
             _txtLog.BackColor = Color.FromArgb(20, 24, 28);
             _txtLog.ForeColor = Color.FromArgb(220, 228, 236);
 
-            panel.Controls.Add(_txtLog);
-            panel.Controls.Add(statusRow);
-            panel.Controls.Add(actionRow);
+            panel.Controls.Add(actionRow, 0, 0);
+            panel.SetColumnSpan(actionRow, 2);
+            panel.Controls.Add(_progressBar, 0, 1);
+            panel.Controls.Add(_lblStatus, 1, 1);
+            panel.Controls.Add(_txtLog, 0, 2);
+            panel.SetColumnSpan(_txtLog, 2);
             return panel;
         }
 
