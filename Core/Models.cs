@@ -132,6 +132,7 @@ namespace DtsDvdMuxer.Core
         public string VideoTsDir { get; set; }
         public string StagingVideoTsDir { get; set; }
         public string IsoPath { get; set; }
+        public string StagingIsoPath { get; set; }
         public string AudioListFormat { get; set; }
         public int AudioBitRateKbps { get; set; }
         public int MaxVideoBitRateKbps { get; set; }

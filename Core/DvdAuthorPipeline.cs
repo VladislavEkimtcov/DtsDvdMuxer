@@ -91,13 +91,18 @@ namespace DtsDvdMuxer.Core
             if (string.IsNullOrEmpty(outDir)) outDir = Environment.CurrentDirectory;
 
             plan.VideoTsDir = Path.Combine(outDir, "VIDEO_TS");
-            // BatchMux 1.3 rejects destination folder paths longer than ~120 chars; stage in short temp dir if needed.
-            plan.StagingVideoTsDir = plan.VideoTsDir.Length > 115
+            // BatchMux 1.3 rejects destination folder paths longer than ~120 chars or UNC paths; stage in short local temp dir if needed.
+            bool needsLocalVideoTsStaging = plan.VideoTsDir.Length > 115
+                || plan.VideoTsDir.StartsWith(@"\\", StringComparison.Ordinal);
+            plan.StagingVideoTsDir = needsLocalVideoTsStaging
                 ? Path.Combine(workDir, "VTS")
                 : plan.VideoTsDir;
             plan.IsoPath = !string.IsNullOrEmpty(req.IsoPath)
                 ? Path.GetFullPath(req.IsoPath)
                 : Path.Combine(outDir, (string.IsNullOrEmpty(req.VolumeLabel) ? "DVD" : req.VolumeLabel) + ".iso");
+            plan.StagingIsoPath = plan.IsoPath.StartsWith(@"\\", StringComparison.Ordinal)
+                ? Path.Combine(workDir, Path.GetFileName(plan.IsoPath))
+                : plan.IsoPath;
 
             List<string> allTitles = new List<string>();
             for (int i = 0; i < resolvedTracks.Count; i++)
@@ -242,8 +247,8 @@ namespace DtsDvdMuxer.Core
                 CultureInfo.InvariantCulture,
                 "/MODE BUILD /BUILDINPUTMODE STANDARD /BUILDOUTPUTMODE IMAGEFILE /VOLUMELABEL \"{0}\" /FILESYSTEM \"ISO9660 + UDF\" /UDFREVISION \"1.02\" /OVERWRITE YES /TESTMODE NO /VERIFY NO /DELETEIMAGE NO /DELETESOURCE NO /START /CLOSE /NOIMAGEDETAILS /CERTIFICATEFOLDER NO /PRESERVEFULLPATHNAMES NO /RECURSESUBDIRECTORIES YES /NOSAVESETTINGS /WAITFORMEDIA /SRC \"{1}\\\" /DEST \"{2}\" /LOG \"{3}\"",
                 volLabel,
-                plan.VideoTsDir,
-                plan.IsoPath,
+                plan.StagingVideoTsDir,
+                plan.StagingIsoPath,
                 imgBurnLog);
 
             return plan;
@@ -474,10 +479,10 @@ namespace DtsDvdMuxer.Core
                 {
                     stageWatch.Restart();
                     if (logger != null) logger.Stage("build_iso", 90, "Creating DVD.iso via ImgBurn...");
-                    string mdsPath = Path.ChangeExtension(plan.IsoPath, ".mds");
+                    string mdsPath = Path.ChangeExtension(plan.StagingIsoPath, ".mds");
                     if (File.Exists(mdsPath)) File.Delete(mdsPath);
-                    string isoParent = Path.GetDirectoryName(plan.IsoPath);
-                    if (!string.IsNullOrEmpty(isoParent)) Directory.CreateDirectory(isoParent);
+                    string isoStagingParent = Path.GetDirectoryName(plan.StagingIsoPath);
+                    if (!string.IsNullOrEmpty(isoStagingParent)) Directory.CreateDirectory(isoStagingParent);
 
                     ProcessResult isoRes = ProcessRunner.Run(tools.ImgBurnExe, plan.ImgBurnArgs, Path.GetDirectoryName(tools.ImgBurnExe), delegate(string line)
                     {
@@ -487,9 +492,15 @@ namespace DtsDvdMuxer.Core
 
                     string imgBurnLogPath = Path.Combine(plan.MuxingDir, "ImgBurn.log");
                     string imgBurnLog = File.Exists(imgBurnLogPath) ? File.ReadAllText(imgBurnLogPath, ProcessRunner.Latin1) : string.Empty;
-                    if (imgBurnLog.IndexOf("Operation Successfully Completed!", StringComparison.OrdinalIgnoreCase) < 0 || !File.Exists(plan.IsoPath))
+                    if (imgBurnLog.IndexOf("Operation Successfully Completed!", StringComparison.OrdinalIgnoreCase) < 0 || !File.Exists(plan.StagingIsoPath))
                     {
                         throw new InvalidOperationException("ImgBurn ISO build failed. Log: " + imgBurnLog.Trim());
+                    }
+                    if (!string.Equals(Path.GetFullPath(plan.StagingIsoPath), Path.GetFullPath(plan.IsoPath), StringComparison.OrdinalIgnoreCase))
+                    {
+                        string isoParent = Path.GetDirectoryName(plan.IsoPath);
+                        if (!string.IsNullOrEmpty(isoParent)) Directory.CreateDirectory(isoParent);
+                        File.Copy(plan.StagingIsoPath, plan.IsoPath, true);
                     }
                     report.StepTimingsMs["build_iso"] = stageWatch.ElapsedMilliseconds;
                 }

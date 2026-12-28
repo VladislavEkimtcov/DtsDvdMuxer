@@ -51,7 +51,7 @@ namespace DtsDvdMuxer.Core
             return string.Format(
                 CultureInfo.InvariantCulture,
                 "{0:00}:{1:00}:{2:00}.{3:000}",
-                result.Hours,
+                (int)Math.Floor(result.TotalHours),
                 result.Minutes,
                 result.Seconds,
                 result.Milliseconds);

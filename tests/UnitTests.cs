@@ -176,6 +176,16 @@ namespace DtsDvdMuxer.Tests
             AssertTrue(plan.MuxManBatchContent.Contains("-a1_2 \"C:\\In\\02.dts\""), "MuxMan -a1_2");
             AssertTrue(plan.ImgBurnArgs.Contains("/VOLUMELABEL \"DVD\""), "ImgBurn label");
             AssertTrue(plan.ImgBurnArgs.Contains("/UDFREVISION \"1.02\""), "ImgBurn UDF 1.02");
+
+            PipelineRequest uncReq = new PipelineRequest();
+            uncReq.Artist = "Artist";
+            uncReq.OutputDir = @"\\SERVER\Share\surround sound\Artist - Album";
+            uncReq.Tracks.Add(new TrackSpec { DtsPath = @"C:\In\01.dts", Title = "First" });
+            List<TrackSpec> resolvedUnc = DvdAuthorPipeline.BuildResolvedTracks(uncReq);
+            PipelinePlan uncPlan = DvdAuthorPipeline.ComputePlan(uncReq, resolvedUnc, new AudioProbeInfo[] { probes[0] }, @"C:\WorkUnc");
+            AssertEqual(@"C:\WorkUnc\VTS", uncPlan.StagingVideoTsDir, "UNC VIDEO_TS staged locally");
+            AssertEqual(@"C:\WorkUnc\DVD.iso", uncPlan.StagingIsoPath, "UNC ISO staged locally");
+            AssertEqual(@"\\SERVER\Share\surround sound\Artist - Album\DVD.iso", uncPlan.IsoPath, "UNC final ISO path preserved");
         }
 
         private static void TestSlideRenderDimensions()

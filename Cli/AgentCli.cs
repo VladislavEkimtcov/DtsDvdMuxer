@@ -66,6 +66,22 @@ namespace DtsDvdMuxer.Cli
 
         public static int Run(string[] args)
         {
+            if (Console.IsOutputRedirected || HasFlag(args, "--json") || HasFlag(args, "--ndjson"))
+            {
+                Encoding utf8NoBom = new UTF8Encoding(false);
+                try { Console.OutputEncoding = utf8NoBom; } catch { }
+                if (Console.IsOutputRedirected)
+                {
+                    try
+                    {
+                        StreamWriter sw = new StreamWriter(Console.OpenStandardOutput(), utf8NoBom);
+                        sw.AutoFlush = true;
+                        Console.SetOut(sw);
+                    }
+                    catch { }
+                }
+            }
+
             string cmd = args[0].Trim().ToLowerInvariant();
             string[] rest = new string[args.Length - 1];
             Array.Copy(args, 1, rest, 0, rest.Length);
