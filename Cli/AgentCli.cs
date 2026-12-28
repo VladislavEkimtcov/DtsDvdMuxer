@@ -394,7 +394,10 @@ namespace DtsDvdMuxer.Cli
                     }
                     else
                     {
-                        Console.WriteLine("DVD VIDEO_TS: " + report.VideoTsDir);
+                        if (!string.IsNullOrEmpty(report.VideoTsDir))
+                        {
+                            Console.WriteLine("DVD VIDEO_TS: " + report.VideoTsDir);
+                        }
                         if (!string.IsNullOrEmpty(report.IsoPath))
                         {
                             Console.WriteLine("DVD ISO:      " + report.IsoPath);
@@ -594,12 +597,12 @@ namespace DtsDvdMuxer.Cli
             Console.WriteLine("  --cover <img>         Cover image path (or DEFAULT for solid black)");
             Console.WriteLine("  --artist <name>       Album artist (baked into slide text)");
             Console.WriteLine("  --album <name>        Album name (optional)");
-            Console.WriteLine("  --out-dir <dir>       Destination directory for VIDEO_TS and DVD.iso");
+            Console.WriteLine("  --out-dir <dir>       Destination directory for DVD.iso (or VIDEO_TS with --no-iso)");
             Console.WriteLine("  --dts-dir <dir>       Directory to place converted .dts files");
             Console.WriteLine("  --iso <path>          Explicit output ISO path (default <out-dir>\\DVD.iso)");
             Console.WriteLine("  --no-iso              Author VIDEO_TS only without ImgBurn ISO build");
             Console.WriteLine("  --skip-existing-dts   Reuse existing .dts instead of re-encoding via SurCode");
-            Console.WriteLine("  --keep-temp           Preserve Encoding/Muxing staging files for inspection");
+            Console.WriteLine("  --keep-temp           Preserve VIDEO_TS and Encoding/Muxing staging files for inspection");
             Console.WriteLine("  --json / --ndjson     Machine-readable JSON output or streaming NDJSON events");
         }
 

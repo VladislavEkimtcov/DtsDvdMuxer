@@ -463,7 +463,12 @@ namespace DtsDvdMuxer.Core
                     throw new InvalidOperationException("BatchMux/MuxMan failed to generate VIDEO_TS. Log: " + errDetail);
                 }
 
-                if (!string.Equals(Path.GetFullPath(plan.StagingVideoTsDir), Path.GetFullPath(plan.VideoTsDir), StringComparison.OrdinalIgnoreCase))
+                // With an ISO build, VIDEO_TS is only an intermediate: leave a staged copy in workDir.
+                if (req.BuildIso)
+                {
+                    report.VideoTsDir = plan.StagingVideoTsDir;
+                }
+                else if (!string.Equals(Path.GetFullPath(plan.StagingVideoTsDir), Path.GetFullPath(plan.VideoTsDir), StringComparison.OrdinalIgnoreCase))
                 {
                     if (Directory.Exists(plan.VideoTsDir))
                     {
@@ -502,6 +507,10 @@ namespace DtsDvdMuxer.Core
                         if (!string.IsNullOrEmpty(isoParent)) Directory.CreateDirectory(isoParent);
                         File.Copy(plan.StagingIsoPath, plan.IsoPath, true);
                     }
+                    if (!req.KeepTemp && RemoveIntermediateVideoTs(plan.StagingVideoTsDir, plan.IsoPath, logger))
+                    {
+                        report.VideoTsDir = null;
+                    }
                     report.StepTimingsMs["build_iso"] = stageWatch.ElapsedMilliseconds;
                 }
 
@@ -521,6 +530,29 @@ namespace DtsDvdMuxer.Core
                 {
                     try { Directory.Delete(workDir, true); } catch { }
                 }
+            }
+        }
+
+        /// <summary>
+        /// Deletes the VIDEO_TS folder once its ISO exists. A cleanup failure is logged, not fatal: the ISO is already good.
+        /// </summary>
+        internal static bool RemoveIntermediateVideoTs(string videoTsDir, string isoPath, IPipelineLogger logger)
+        {
+            string dirPrefix = Path.GetFullPath(videoTsDir).TrimEnd('\\') + "\\";
+            if (!File.Exists(isoPath) || Path.GetFullPath(isoPath).StartsWith(dirPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                if (logger != null) logger.Log("Keeping VIDEO_TS: ISO is missing or stored inside it (" + videoTsDir + ").");
+                return false;
+            }
+            try
+            {
+                if (Directory.Exists(videoTsDir)) Directory.Delete(videoTsDir, true);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                if (logger != null) logger.Log("Could not remove VIDEO_TS (" + videoTsDir + "): " + ex.Message);
+                return false;
             }
         }
 

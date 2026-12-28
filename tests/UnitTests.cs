@@ -37,6 +37,7 @@ namespace DtsDvdMuxer.Tests
             TestJsonRoundTrip();
             TestMediaProberSplit();
             TestPlanGeneration();
+            TestRemoveIntermediateVideoTs();
             TestSlideRenderDimensions();
             TestDirectDtsAndAc3Validation();
 
@@ -186,6 +187,34 @@ namespace DtsDvdMuxer.Tests
             AssertEqual(@"C:\WorkUnc\VTS", uncPlan.StagingVideoTsDir, "UNC VIDEO_TS staged locally");
             AssertEqual(@"C:\WorkUnc\DVD.iso", uncPlan.StagingIsoPath, "UNC ISO staged locally");
             AssertEqual(@"\\SERVER\Share\surround sound\Artist - Album\DVD.iso", uncPlan.IsoPath, "UNC final ISO path preserved");
+        }
+
+        private static void TestRemoveIntermediateVideoTs()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "test_vts_" + Guid.NewGuid().ToString("N"));
+            string vts = Path.Combine(root, "VIDEO_TS");
+            string iso = Path.Combine(root, "DVD.iso");
+            string isoInside = Path.Combine(vts, "DVD.iso");
+            try
+            {
+                Directory.CreateDirectory(vts);
+                File.WriteAllText(Path.Combine(vts, "VIDEO_TS.IFO"), "x");
+                AssertTrue(!DvdAuthorPipeline.RemoveIntermediateVideoTs(vts, iso, null), "Missing ISO reports not removed");
+                AssertTrue(Directory.Exists(vts), "VIDEO_TS kept when ISO missing");
+
+                File.WriteAllText(isoInside, "iso");
+                AssertTrue(!DvdAuthorPipeline.RemoveIntermediateVideoTs(vts, isoInside, null), "ISO inside VIDEO_TS reports not removed");
+                AssertTrue(File.Exists(isoInside), "ISO inside VIDEO_TS kept");
+
+                File.WriteAllText(iso, "iso");
+                AssertTrue(DvdAuthorPipeline.RemoveIntermediateVideoTs(vts, iso, null), "VIDEO_TS removal reported");
+                AssertTrue(!Directory.Exists(vts), "VIDEO_TS removed after ISO");
+                AssertTrue(File.Exists(iso), "ISO remains");
+            }
+            finally
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, true);
+            }
         }
 
         private static void TestSlideRenderDimensions()

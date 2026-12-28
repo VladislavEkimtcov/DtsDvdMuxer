@@ -41,6 +41,8 @@
 - SurCode UI automation briefly launches `surcodedvd.exe` on the active desktop session, clicks `Encode`, monitors progress until completion, terminates it, and restores all `HKCU\Software\Minnetonka Audio Software\SurCode DVD-DTS\OPTIONS` registry values in `finally`. Avoid running two SurCode jobs concurrently.
 - Plain core `.dts` (without HD/MA/HRA/Express/DTS:X addons) and valid DVD `.ac3` (`<= 448 kbps`, `48000 Hz`) are accepted as direct passthrough streams without SurCode conversion. All tracks in one title must share the same audio format family (`DTS` or `AC3`), channel count, and sample rate.
 
+- After a successful ISO build the intermediate `VIDEO_TS` folder is deleted and the report's `VideoTsDir` is `null`; use `IsoPath`. Pass `--no-iso` or `--keep-temp` to retain `VIDEO_TS`.
+
 ## Development & Release Policy
 
 - **Instant Push & Release**: Do not leave completed features or fixes sitting locally. After any large chunk of work is finished and verified:

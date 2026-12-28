@@ -112,7 +112,7 @@ namespace DtsDvdMuxer.Ui
             lblProfile.ForeColor = Color.White;
             lblProfile.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
             lblProfile.TextAlign = ContentAlignment.MiddleLeft;
-            lblProfile.Text = "Pipeline: WAV->1536k DTS or direct DTS/AC3 -> DVD NTSC 16:9 (853->720x480) -> Baked Arial 36pt Shadow -> VIDEO_TS + DVD.iso";
+            lblProfile.Text = "Pipeline: WAV->1536k DTS or direct DTS/AC3 -> DVD NTSC 16:9 (853->720x480) -> Baked Arial 36pt Shadow -> DVD.iso";
 
             _btnDoctor = NewButton("Check Tools");
             _btnDoctor.FlatStyle = FlatStyle.Flat;
