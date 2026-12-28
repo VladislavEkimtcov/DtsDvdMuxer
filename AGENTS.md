@@ -45,6 +45,7 @@
 
 ## Development & Release Policy
 
+- **Push Major Additions Proactively**: Agents are encouraged to commit and push every major addition (feature, behavior change, UI rework, significant fix) to `origin/main` as soon as it is verified, without waiting to be asked. Prefer several focused commits over one large one, and finish by checking `git status` so no completed work is left uncommitted or unpushed. If the working tree holds changes you did not make, do not mix them into your commit: point them out to the user.
 - **Instant Push & Release**: Do not leave completed features or fixes sitting locally. After any large chunk of work is finished and verified:
   1. Build `Release` cleanly via `%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\MSBuild.exe DtsDvdMuxer.csproj /p:Configuration=Release /v:minimal`.
   2. Compile and run `tests\UnitTests.cs` (`csc.exe` + `UnitTests.exe`) and confirm all tests pass.
