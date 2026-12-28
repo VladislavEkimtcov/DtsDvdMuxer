@@ -67,6 +67,8 @@ namespace DtsDvdMuxer.Ui
             public string Format;
         }
 
+        private static readonly float SystemScale = GetSystemScale();
+
         private readonly List<TrackRowItem> _rows = new List<TrackRowItem>();
 
         public MainForm(PipelineRequest preload)
@@ -85,11 +87,10 @@ namespace DtsDvdMuxer.Ui
 
         private void InitializeLayout()
         {
-            // All literal sizes below are logical (96 DPI) pixels. AutoScaleMode.Dpi multiplies them by the
-            // system scale factor when layout resumes; text-bearing controls size themselves to their font.
+            // Text-bearing controls size themselves to their font; the few literal sizes are logical (96 DPI)
+            // pixels passed through Scaled(). WinForms auto-scaling is off because it scales TextBox margins twice.
             SuspendLayout();
-            AutoScaleDimensions = new SizeF(96f, 96f);
-            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleMode = AutoScaleMode.None;
 
             Text = "DtsDvdMuxer — SurCode DTS / AC3 to DVD ISO";
             StartPosition = FormStartPosition.CenterScreen;
@@ -101,14 +102,14 @@ namespace DtsDvdMuxer.Ui
             header.Dock = DockStyle.Top;
             header.AutoSize = true;
             header.BackColor = Color.FromArgb(28, 35, 45);
-            header.Padding = new Padding(10, 5, 10, 5);
+            header.Padding = ScaledPadding(10, 5);
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             Label lblProfile = new Label();
             lblProfile.Dock = DockStyle.Fill;
-            lblProfile.AutoEllipsis = true;
+            lblProfile.AutoSize = true;
             lblProfile.ForeColor = Color.White;
             lblProfile.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
             lblProfile.TextAlign = ContentAlignment.MiddleLeft;
@@ -125,7 +126,7 @@ namespace DtsDvdMuxer.Ui
             // Main container
             TableLayoutPanel root = NewTable(2);
             root.Dock = DockStyle.Fill;
-            root.Padding = new Padding(8);
+            root.Padding = ScaledPadding(8, 8);
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42f));
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58f));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 72f));
@@ -152,23 +153,37 @@ namespace DtsDvdMuxer.Ui
         /// </summary>
         private void ApplyInitialWindowSize()
         {
-            float scale;
-            // Use the screen DC: CreateGraphics() would create the window handle (and center it) before it is sized.
-            using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
-            {
-                scale = g.DpiX / 96f;
-            }
+
             // CenterScreen opens on the monitor containing the cursor.
             Size available = Screen.FromPoint(Cursor.Position).WorkingArea.Size;
-            MinimumSize = FitWithin(920, 620, scale, available);
-            Size = FitWithin(1120, 740, scale, available);
+            MinimumSize = FitWithin(920, 620, available);
+            Size = FitWithin(1120, 740, available);
         }
 
-        private static Size FitWithin(int logicalWidth, int logicalHeight, float scale, Size available)
+        private static float GetSystemScale()
+        {
+            // Use the screen DC: Control.CreateGraphics() would create the window handle before the form is sized.
+            using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
+            {
+                return g.DpiX / 96f;
+            }
+        }
+
+        private static int Scaled(int logicalPixels)
+        {
+            return (int)Math.Round(logicalPixels * SystemScale);
+        }
+
+        private static Padding ScaledPadding(int horizontal, int vertical)
+        {
+            return new Padding(Scaled(horizontal), Scaled(vertical), Scaled(horizontal), Scaled(vertical));
+        }
+
+        private static Size FitWithin(int logicalWidth, int logicalHeight, Size available)
         {
             return new Size(
-                Math.Min((int)Math.Round(logicalWidth * scale), available.Width),
-                Math.Min((int)Math.Round(logicalHeight * scale), available.Height));
+                Math.Min(Scaled(logicalWidth), available.Width),
+                Math.Min(Scaled(logicalHeight), available.Height));
         }
 
         private static TableLayoutPanel NewTable(int columns)
@@ -185,8 +200,8 @@ namespace DtsDvdMuxer.Ui
             button.Text = text;
             button.AutoSize = true;
             button.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            button.Padding = new Padding(4, 1, 4, 1);
-            button.Margin = new Padding(2);
+            button.Padding = ScaledPadding(4, 1);
+            button.Margin = ScaledPadding(2, 2);
             button.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             return button;
         }
@@ -213,7 +228,7 @@ namespace DtsDvdMuxer.Ui
 
             TextBox box = new TextBox();
             box.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            box.Margin = new Padding(2);
+            box.Margin = ScaledPadding(2, 2);
             table.Controls.Add(box, 1, row);
 
             if (button != null)
@@ -231,7 +246,7 @@ namespace DtsDvdMuxer.Ui
         {
             TableLayoutPanel panel = NewTable(3);
             panel.Dock = DockStyle.Fill;
-            panel.Padding = new Padding(6);
+            panel.Padding = ScaledPadding(6, 6);
             panel.BackColor = Color.White;
             panel.BorderStyle = BorderStyle.FixedSingle;
             panel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -262,6 +277,7 @@ namespace DtsDvdMuxer.Ui
 
             _txtCoverPath = new TextBox();
             _txtCoverPath.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            _txtCoverPath.Margin = ScaledPadding(2, 2);
             _txtCoverPath.AllowDrop = true;
             _btnBrowseCover = NewButton("Browse...");
             _btnClearCover = NewButton("Clear");
@@ -316,7 +332,7 @@ namespace DtsDvdMuxer.Ui
         {
             TableLayoutPanel panel = NewTable(1);
             panel.Dock = DockStyle.Fill;
-            panel.Padding = new Padding(6);
+            panel.Padding = ScaledPadding(6, 6);
             panel.BackColor = Color.White;
             panel.BorderStyle = BorderStyle.FixedSingle;
             panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
@@ -353,7 +369,7 @@ namespace DtsDvdMuxer.Ui
             _gridTracks.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
             _gridTracks.AllowDrop = true;
             _gridTracks.BackgroundColor = Color.White;
-            // DataGridView row heights are not covered by auto-scaling; derive them from the font.
+            // DataGridView row heights default to fixed pixels; derive them from the font.
             _gridTracks.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
             _gridTracks.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.False;
             _gridTracks.RowTemplate.Height = Font.Height * 3 / 2;
@@ -399,14 +415,14 @@ namespace DtsDvdMuxer.Ui
                 _btnBuildAll, _btnConvertOnly, _btnCancel, _btnLoadJson, _btnSaveJson, _btnOpenOutput);
 
             _progressBar = new ProgressBar();
-            _progressBar.Height = 18;
+            _progressBar.Height = Scaled(18);
             _progressBar.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             _progressBar.Minimum = 0;
             _progressBar.Maximum = 100;
 
             // Fixed one-line height so long messages end in an ellipsis instead of pushing the log down.
             _lblStatus = new Label();
-            _lblStatus.Height = 20;
+            _lblStatus.Height = Scaled(20);
             _lblStatus.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             _lblStatus.AutoEllipsis = true;
             _lblStatus.TextAlign = ContentAlignment.MiddleLeft;
