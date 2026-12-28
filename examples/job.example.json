@@ -1,0 +1,23 @@
+{
+  "coverImagePath": "cover.jpg",
+  "outputDir": "output",
+  "dtsOutputDir": "dts",
+  "volumeLabel": "DVD",
+  "artist": "Artist Name",
+  "album": "",
+  "autoTrackNumbers": false,
+  "overwriteDts": true,
+  "buildIso": true,
+  "tracks": [
+    {
+      "sourcePath": "01_Track_One.wav",
+      "title": "Track One",
+      "trackNumber": "01"
+    },
+    {
+      "sourcePath": "02_Track_Two.wav",
+      "title": "Track Two",
+      "trackNumber": "02"
+    }
+  ]
+}
