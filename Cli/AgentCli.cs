@@ -100,6 +100,16 @@ namespace DtsDvdMuxer.Cli
                     case "schema":
                         return CmdSchema(rest);
 
+                    case "presets":
+                    case "list-presets":
+                        return CmdPresets(rest);
+
+                    case "show-preset":
+                        return CmdShowPreset(rest);
+
+                    case "validate":
+                        return CmdValidate(rest);
+
                     case "doctor":
                         return CmdDoctor(rest);
 
@@ -111,6 +121,9 @@ namespace DtsDvdMuxer.Cli
 
                     case "convert-dts":
                         return CmdConvertDts(rest);
+
+                    case "build-iso":
+                        return CmdBuildIso(rest);
 
                     case "plan":
                         return CmdPlan(rest);
@@ -154,6 +167,8 @@ namespace DtsDvdMuxer.Cli
             sample.OverwriteDts = true;
             sample.BuildIso = true;
             sample.VolumeLabel = "DVD";
+            sample.PresetId = "dts-1536-iso";
+            sample.Deterministic = true;
 
             TrackSpec t1 = new TrackSpec();
             t1.SourcePath = @"C:\path\to\01_track.wav";
@@ -169,6 +184,117 @@ namespace DtsDvdMuxer.Cli
 
             Console.WriteLine(JsonUtil.Serialize(sample, true));
             return 0;
+        }
+
+        private static int CmdPresets(string[] args)
+        {
+            bool json = HasFlag(args, "--json");
+            string presetsFile = GetOption(args, "--presets-file", null);
+            List<ConversionPreset> presets = PresetCatalog.LoadAllPresets(presetsFile);
+
+            if (json)
+            {
+                Dictionary<string, object> res = new Dictionary<string, object>();
+                res["success"] = true;
+                res["presets"] = presets;
+                Console.WriteLine(JsonUtil.Serialize(res, true));
+            }
+            else
+            {
+                Console.WriteLine("Available Conversion Presets:");
+                for (int i = 0; i < presets.Count; i++)
+                {
+                    ConversionPreset p = presets[i];
+                    Console.WriteLine("  {0,-26} [{1}] {2}", p.Id, p.AudioMode, p.DisplayName);
+                    if (!string.IsNullOrEmpty(p.Description))
+                    {
+                        Console.WriteLine("      {0}", p.Description);
+                    }
+                }
+            }
+            return 0;
+        }
+
+        private static int CmdShowPreset(string[] args)
+        {
+            bool json = HasFlag(args, "--json");
+            string presetId = GetOption(args, "--preset", null);
+            if (string.IsNullOrEmpty(presetId))
+            {
+                throw new ArgumentException("--preset <id> is required.");
+            }
+            string presetsFile = GetOption(args, "--presets-file", null);
+            ConversionPreset p = PresetCatalog.RequirePreset(presetId, presetsFile);
+
+            if (json)
+            {
+                Dictionary<string, object> res = new Dictionary<string, object>();
+                res["success"] = true;
+                res["preset"] = p;
+                Console.WriteLine(JsonUtil.Serialize(res, true));
+            }
+            else
+            {
+                Console.WriteLine("Preset:            " + p.Id);
+                Console.WriteLine("Name:              " + p.DisplayName);
+                Console.WriteLine("Description:       " + p.Description);
+                Console.WriteLine("Audio mode:        " + p.AudioMode);
+                Console.WriteLine("DTS bitrate kbps:  " + p.DtsBitrateKbps.ToString(CultureInfo.InvariantCulture));
+                Console.WriteLine("Sample rate Hz:    " + p.SampleRateHz.ToString(CultureInfo.InvariantCulture));
+                Console.WriteLine("Channels:          " + p.Channels.ToString(CultureInfo.InvariantCulture));
+                Console.WriteLine("Convert only:      " + (p.ConvertOnly ? "true" : "false"));
+                Console.WriteLine("Build ISO:         " + (p.BuildIso ? "true" : "false"));
+                Console.WriteLine("Keep temp:         " + (p.KeepTemp ? "true" : "false"));
+                Console.WriteLine("Auto track #:      " + (p.AutoTrackNumbers ? "true" : "false"));
+                Console.WriteLine("Track # total:     " + (p.TrackNumberTotal ? "true" : "false"));
+                Console.WriteLine("Overwrite DTS:     " + (p.DefaultOverwriteDts ? "true" : "false"));
+                Console.WriteLine("Volume label:      " + p.VolumeLabel);
+                Console.WriteLine("Template:          " + (p.Template ?? string.Empty).Replace("\r\n", "\\r\\n"));
+                if (!string.IsNullOrEmpty(p.Notes))
+                {
+                    Console.WriteLine("Notes:             " + p.Notes);
+                }
+            }
+            return 0;
+        }
+
+        private static int CmdValidate(string[] args)
+        {
+            bool json = HasFlag(args, "--json");
+            string presetsFile = GetOption(args, "--presets-file", null);
+            PipelineRequest req = BuildRequestFromArgs(args, false);
+            ValidationResult result = DvdAuthorPipeline.ValidateRequest(req, presetsFile);
+
+            if (json)
+            {
+                Console.WriteLine(JsonUtil.Serialize(result, true));
+            }
+            else
+            {
+                Console.WriteLine("Validation: " + (result.Ok ? "OK" : "FAILED") +
+                    " (errors=" + result.Errors.Count.ToString(CultureInfo.InvariantCulture) +
+                    ", warnings=" + result.Warnings.Count.ToString(CultureInfo.InvariantCulture) + ")");
+                if (!string.IsNullOrEmpty(result.PresetId))
+                {
+                    Console.WriteLine("  Preset: " + result.PresetId);
+                }
+                if (!string.IsNullOrEmpty(result.DeterministicWorkDir))
+                {
+                    Console.WriteLine("  Deterministic workDir: " + result.DeterministicWorkDir);
+                }
+                for (int i = 0; i < result.Errors.Count; i++)
+                {
+                    ValidationIssue err = result.Errors[i];
+                    Console.WriteLine("  [ERROR] {0} ({1}): {2}", err.Code, err.Field, err.Message);
+                }
+                for (int i = 0; i < result.Warnings.Count; i++)
+                {
+                    ValidationIssue warn = result.Warnings[i];
+                    Console.WriteLine("  [WARN]  {0} ({1}): {2}", warn.Code, warn.Field, warn.Message);
+                }
+            }
+
+            return result.Ok ? 0 : 1;
         }
 
         private static int CmdDoctor(string[] args)
@@ -291,15 +417,24 @@ namespace DtsDvdMuxer.Cli
 
         private static int CmdConvertDts(string[] args)
         {
-            PipelineRequest req = BuildRequestFromArgs(args);
+            PipelineRequest req = BuildRequestFromArgs(args, true);
             req.ConvertOnly = true;
             req.BuildIso = false;
             return ExecuteAndReport(req, HasFlag(args, "--json"), HasFlag(args, "--ndjson"));
         }
 
+        private static int CmdBuildIso(string[] args)
+        {
+            PipelineRequest req = BuildRequestFromArgs(args, true);
+            req.Deterministic = true;
+            req.ConvertOnly = false;
+            req.BuildIso = true;
+            return ExecuteAndReport(req, HasFlag(args, "--json"), HasFlag(args, "--ndjson"));
+        }
+
         private static int CmdPlan(string[] args)
         {
-            PipelineRequest req = BuildRequestFromArgs(args);
+            PipelineRequest req = BuildRequestFromArgs(args, true);
             List<TrackSpec> resolved = DvdAuthorPipeline.BuildResolvedTracks(req);
             if (resolved.Count == 0)
             {
@@ -331,9 +466,19 @@ namespace DtsDvdMuxer.Cli
                 }
             }
 
-            string workDir = !string.IsNullOrEmpty(req.WorkDirOverride)
-                ? Path.GetFullPath(req.WorkDirOverride)
-                : Path.Combine(Path.GetTempPath(), "DtsDvdMuxer_Plan");
+            string workDir;
+            if (!string.IsNullOrEmpty(req.WorkDirOverride))
+            {
+                workDir = Path.GetFullPath(req.WorkDirOverride);
+            }
+            else if (req.Deterministic)
+            {
+                workDir = DvdAuthorPipeline.ComputeDeterministicWorkDir(req, resolved);
+            }
+            else
+            {
+                workDir = Path.Combine(Path.GetTempPath(), "DtsDvdMuxer_Plan");
+            }
             PipelinePlan plan = DvdAuthorPipeline.ComputePlan(req, resolved, probes, workDir);
 
             bool json = HasFlag(args, "--json");
@@ -341,11 +486,21 @@ namespace DtsDvdMuxer.Cli
             {
                 Dictionary<string, object> res = new Dictionary<string, object>();
                 res["success"] = true;
+                res["presetId"] = req.PresetId ?? string.Empty;
+                res["deterministic"] = req.Deterministic;
                 res["plan"] = plan;
                 Console.WriteLine(JsonUtil.Serialize(res, true));
             }
             else
             {
+                if (!string.IsNullOrEmpty(req.PresetId))
+                {
+                    Console.WriteLine("Preset: " + req.PresetId);
+                }
+                if (req.Deterministic)
+                {
+                    Console.WriteLine("Deterministic workDir: " + plan.WorkDir);
+                }
                 Console.WriteLine("Video bitrate max: " + plan.MaxVideoBitRateKbps + " kbps");
                 Console.WriteLine("Total duration: " + plan.TotalDuration + " (" + plan.TotalFrames + " frames)");
                 Console.WriteLine("Track frames: " + JoinInts(plan.TrackFrames));
@@ -358,7 +513,7 @@ namespace DtsDvdMuxer.Cli
 
         private static int CmdRun(string[] args)
         {
-            PipelineRequest req = BuildRequestFromArgs(args);
+            PipelineRequest req = BuildRequestFromArgs(args, true);
             return ExecuteAndReport(req, HasFlag(args, "--json"), HasFlag(args, "--ndjson"));
         }
 
@@ -418,13 +573,25 @@ namespace DtsDvdMuxer.Cli
 
         public static PipelineRequest ParseJobJson(string jsonPath)
         {
-            string raw = File.ReadAllText(jsonPath, Encoding.UTF8);
-            Dictionary<string, object> obj = JsonUtil.ParseObject(raw);
-            return RequestFromDictionary(obj, Path.GetDirectoryName(Path.GetFullPath(jsonPath)));
+            HashSet<string> explicitFields;
+            return ParseJobJson(jsonPath, out explicitFields);
         }
 
-        private static PipelineRequest RequestFromDictionary(Dictionary<string, object> obj, string baseDir)
+        private static PipelineRequest ParseJobJson(string jsonPath, out HashSet<string> explicitFields)
         {
+            string raw = File.ReadAllText(jsonPath, Encoding.UTF8);
+            Dictionary<string, object> obj = JsonUtil.ParseObject(raw);
+            return RequestFromDictionary(obj, Path.GetDirectoryName(Path.GetFullPath(jsonPath)), out explicitFields);
+        }
+
+        private static PipelineRequest RequestFromDictionary(Dictionary<string, object> obj, string baseDir, out HashSet<string> explicitFields)
+        {
+            explicitFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string key in obj.Keys)
+            {
+                explicitFields.Add(key);
+            }
+
             PipelineRequest req = new PipelineRequest();
             req.CoverImagePath = ResolveOptionalPath(JsonUtil.GetString(obj, "coverImagePath", JsonUtil.GetString(obj, "cover", null)), baseDir);
             req.OutputDir = ResolveOptionalPath(JsonUtil.GetString(obj, "outputDir", null), baseDir);
@@ -446,6 +613,8 @@ namespace DtsDvdMuxer.Cli
             req.KeepTemp = JsonUtil.GetBool(obj, "keepTemp", false);
             req.ToolsDirOverride = ResolveOptionalPath(JsonUtil.GetString(obj, "toolsDirOverride", null), baseDir);
             req.WorkDirOverride = ResolveOptionalPath(JsonUtil.GetString(obj, "workDirOverride", null), baseDir);
+            req.PresetId = JsonUtil.GetString(obj, "presetId", JsonUtil.GetString(obj, "preset", null));
+            req.Deterministic = JsonUtil.GetBool(obj, "deterministic", false);
 
             object tracksVal;
             if (obj.TryGetValue("tracks", out tracksVal) && tracksVal is List<object>)
@@ -494,16 +663,45 @@ namespace DtsDvdMuxer.Cli
             return path;
         }
 
-        private static PipelineRequest BuildRequestFromArgs(string[] args)
+        private static PipelineRequest BuildRequestFromArgs(string[] args, bool requireValidPreset)
         {
             string configPath = GetOption(args, "--config", null);
-            PipelineRequest req = !string.IsNullOrEmpty(configPath)
-                ? ParseJobJson(configPath)
-                : new PipelineRequest();
+            string presetsFile = GetOption(args, "--presets-file", null);
+            HashSet<string> explicitFields;
+            PipelineRequest req;
+            if (!string.IsNullOrEmpty(configPath))
+            {
+                req = ParseJobJson(configPath, out explicitFields);
+            }
+            else
+            {
+                req = new PipelineRequest();
+                explicitFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            }
+
+            string cliPreset = GetOption(args, "--preset", null);
+            string effectivePresetId = !string.IsNullOrEmpty(cliPreset) ? cliPreset : req.PresetId;
+            if (!string.IsNullOrEmpty(effectivePresetId))
+            {
+                ConversionPreset preset = requireValidPreset
+                    ? PresetCatalog.RequirePreset(effectivePresetId, presetsFile)
+                    : PresetCatalog.FindPreset(effectivePresetId, presetsFile);
+                if (preset != null)
+                {
+                    PresetCatalog.ApplyPresetWithOverrides(req, preset, explicitFields);
+                }
+                else
+                {
+                    req.PresetId = effectivePresetId;
+                }
+            }
 
             if (!HasOption(args, "--overwrite-dts") && !HasFlag(args, "--skip-existing-dts"))
             {
-                if (string.IsNullOrEmpty(configPath)) req.OverwriteDts = true;
+                if (string.IsNullOrEmpty(configPath) && string.IsNullOrEmpty(effectivePresetId))
+                {
+                    req.OverwriteDts = true;
+                }
             }
             if (HasFlag(args, "--skip-existing-dts")) req.OverwriteDts = false;
             if (HasFlag(args, "--overwrite-dts")) req.OverwriteDts = true;
@@ -551,6 +749,7 @@ namespace DtsDvdMuxer.Cli
             if (HasFlag(args, "--no-iso")) req.BuildIso = false;
             if (HasFlag(args, "--keep-temp")) req.KeepTemp = true;
             if (HasFlag(args, "--convert-only")) req.ConvertOnly = true;
+            if (HasFlag(args, "--deterministic")) req.Deterministic = true;
 
             List<string> inputs = GetAllOptions(args, "--input");
             List<string> titles = GetAllOptions(args, "--title");
@@ -583,13 +782,20 @@ namespace DtsDvdMuxer.Cli
             Console.WriteLine("  DtsDvdMuxer.exe gui [--config job.json]   Launch desktop UI preloaded");
             Console.WriteLine("  DtsDvdMuxer.exe doctor [--json]           Check toolchain availability");
             Console.WriteLine("  DtsDvdMuxer.exe schema                    Print sample job JSON config");
+            Console.WriteLine("  DtsDvdMuxer.exe presets [--presets-file <path>] [--json]");
+            Console.WriteLine("  DtsDvdMuxer.exe show-preset --preset <id> [--presets-file <path>] [--json]");
+            Console.WriteLine("  DtsDvdMuxer.exe validate (--config <job.json> | --input ...) [--preset <id>] [--presets-file <path>] [--json]");
             Console.WriteLine("  DtsDvdMuxer.exe probe --input <file> [...] [--json]");
-            Console.WriteLine("  DtsDvdMuxer.exe convert-dts --input <wav> [...] [--dts-dir <dir>] [--skip-existing-dts] [--json]");
+            Console.WriteLine("  DtsDvdMuxer.exe convert-dts --input <wav> [...] [--dts-dir <dir>] [--skip-existing-dts] [--preset <id>] [--deterministic] [--json]");
             Console.WriteLine("  DtsDvdMuxer.exe render-slide --cover <img> --out <bmp> [--artist ...] [--album ...] [--title ...] [--track-number ...] [--json]");
-            Console.WriteLine("  DtsDvdMuxer.exe plan (--config <job.json> | --input ...) [--json]");
-            Console.WriteLine("  DtsDvdMuxer.exe run  (--config <job.json> | --input ...) [--cover <img>] [--artist ...] [--title ...] [--out-dir <dir>] [--json|--ndjson]");
+            Console.WriteLine("  DtsDvdMuxer.exe plan (--config <job.json> | --input ...) [--preset <id>] [--presets-file <path>] [--deterministic] [--json]");
+            Console.WriteLine("  DtsDvdMuxer.exe build-iso (--config <job.json> | --input ...) [--preset <id>] [--presets-file <path>] [--json|--ndjson]");
+            Console.WriteLine("  DtsDvdMuxer.exe run  (--config <job.json> | --input ...) [--preset <id>] [--presets-file <path>] [--deterministic] [--cover <img>] [--artist ...] [--title ...] [--out-dir <dir>] [--json|--ndjson]");
             Console.WriteLine();
             Console.WriteLine("Run options:");
+            Console.WriteLine("  --preset <id>         Apply a conversion preset (explicit config/CLI values win)");
+            Console.WriteLine("  --presets-file <path> Load custom preset definitions from JSON (merged with built-ins)");
+            Console.WriteLine("  --deterministic       Use stable SHA-256 work dir and normalized metadata ordering");
             Console.WriteLine("  --input <path>        Repeatable WAV/FLAC/W64 (converted to 1536k DTS) or core .dts/.ac3 (muxed directly)");
             Console.WriteLine("  --title <text>        Repeatable track title matching --input order");
             Console.WriteLine("  --track-number <n>    Repeatable track number (optional)");

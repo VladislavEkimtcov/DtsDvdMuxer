@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace DtsDvdMuxer.Core
@@ -20,29 +21,40 @@ namespace DtsDvdMuxer.Core
 
             int total = req.Tracks.Count;
             int digits = Math.Max(2, total.ToString(CultureInfo.InvariantCulture).Length);
+            bool normalize = req.Deterministic;
 
             for (int i = 0; i < total; i++)
             {
                 TrackSpec src = req.Tracks[i];
                 TrackSpec t = new TrackSpec();
-                t.SourcePath = src.SourcePath;
-                t.DtsPath = src.DtsPath;
+                t.SourcePath = normalize ? TrimOrNull(src.SourcePath) : src.SourcePath;
+                t.DtsPath = normalize ? TrimOrNull(src.DtsPath) : src.DtsPath;
                 t.Artist = FirstNonEmpty(src.Artist, req.Artist);
                 t.Album = FirstNonEmpty(src.Album, req.Album);
                 t.Date = FirstNonEmpty(src.Date, req.Date);
                 t.Genre = FirstNonEmpty(src.Genre, req.Genre);
                 t.Comment = FirstNonEmpty(src.Comment, req.Comment);
-                t.DurationOverride = src.DurationOverride;
+                t.DurationOverride = normalize ? TrimOrNull(src.DurationOverride) : src.DurationOverride;
                 t.BitRateKbpsOverride = src.BitRateKbpsOverride;
 
-                string defaultTitle = !string.IsNullOrEmpty(src.SourcePath)
-                    ? Path.GetFileNameWithoutExtension(src.SourcePath)
-                    : (!string.IsNullOrEmpty(src.DtsPath) ? Path.GetFileNameWithoutExtension(src.DtsPath) : "");
-                t.Title = !string.IsNullOrEmpty(src.Title) ? src.Title : defaultTitle;
+                if (normalize)
+                {
+                    t.Artist = (t.Artist ?? string.Empty).Trim();
+                    t.Album = (t.Album ?? string.Empty).Trim();
+                    t.Date = (t.Date ?? string.Empty).Trim();
+                    t.Genre = (t.Genre ?? string.Empty).Trim();
+                    t.Comment = (t.Comment ?? string.Empty).Trim();
+                }
+
+                string defaultTitle = !string.IsNullOrEmpty(t.SourcePath)
+                    ? Path.GetFileNameWithoutExtension(t.SourcePath)
+                    : (!string.IsNullOrEmpty(t.DtsPath) ? Path.GetFileNameWithoutExtension(t.DtsPath) : "");
+                string rawTitle = !string.IsNullOrEmpty(src.Title) ? src.Title : defaultTitle;
+                t.Title = normalize ? (rawTitle ?? string.Empty).Trim() : rawTitle;
 
                 if (!string.IsNullOrEmpty(src.TrackNumber))
                 {
-                    t.TrackNumber = src.TrackNumber;
+                    t.TrackNumber = normalize ? src.TrackNumber.Trim() : src.TrackNumber;
                 }
                 else if (req.AutoTrackNumbers)
                 {
@@ -59,6 +71,441 @@ namespace DtsDvdMuxer.Core
                 list.Add(t);
             }
             return list;
+        }
+
+        /// <summary>
+        /// Computes a stable, reproducible working directory path (&lt;out-dir&gt;\_work_&lt;sha256_prefix_8&gt;)
+        /// derived deterministically from normalized request and track inputs.
+        /// </summary>
+        public static string ComputeDeterministicWorkDir(PipelineRequest req, IList<TrackSpec> resolvedTracks)
+        {
+            if (req == null) throw new ArgumentNullException("req");
+
+            StringBuilder canonical = new StringBuilder();
+            canonical.Append("preset=").Append(NormalizeToken(req.PresetId)).Append('\n');
+            canonical.Append("volumeLabel=").Append((req.VolumeLabel ?? string.Empty).Trim()).Append('\n');
+            canonical.Append("artist=").Append((req.Artist ?? string.Empty).Trim()).Append('\n');
+            canonical.Append("album=").Append((req.Album ?? string.Empty).Trim()).Append('\n');
+            canonical.Append("date=").Append((req.Date ?? string.Empty).Trim()).Append('\n');
+            canonical.Append("genre=").Append((req.Genre ?? string.Empty).Trim()).Append('\n');
+            canonical.Append("comment=").Append((req.Comment ?? string.Empty).Trim()).Append('\n');
+            canonical.Append("template=").Append((req.Template ?? PipelineRequest.DefaultTemplate).Replace("\r\n", "\n")).Append('\n');
+            canonical.Append("dtsBitrateKbps=").Append(req.DtsBitrateKbps.ToString(CultureInfo.InvariantCulture)).Append('\n');
+            canonical.Append("overwriteDts=").Append(req.OverwriteDts ? "1" : "0").Append('\n');
+            canonical.Append("autoTrackNumbers=").Append(req.AutoTrackNumbers ? "1" : "0").Append('\n');
+            canonical.Append("trackNumberTotal=").Append(req.TrackNumberTotal ? "1" : "0").Append('\n');
+            canonical.Append("convertOnly=").Append(req.ConvertOnly ? "1" : "0").Append('\n');
+            canonical.Append("buildIso=").Append(req.BuildIso ? "1" : "0").Append('\n');
+            canonical.Append("keepTemp=").Append(req.KeepTemp ? "1" : "0").Append('\n');
+            canonical.Append("cover=").Append(NormalizePathKey(req.CoverImagePath)).Append('\n');
+            canonical.Append("outputDir=").Append(NormalizePathKey(req.OutputDir)).Append('\n');
+            canonical.Append("dtsOutputDir=").Append(NormalizePathKey(req.DtsOutputDir)).Append('\n');
+            canonical.Append("isoPath=").Append(NormalizePathKey(req.IsoPath)).Append('\n');
+
+            if (resolvedTracks != null)
+            {
+                for (int i = 0; i < resolvedTracks.Count; i++)
+                {
+                    TrackSpec t = resolvedTracks[i];
+                    canonical.Append("track[").Append(i.ToString(CultureInfo.InvariantCulture)).Append("]=")
+                        .Append(NormalizePathKey(t.SourcePath)).Append('|')
+                        .Append(NormalizePathKey(t.DtsPath)).Append('|')
+                        .Append((t.TrackNumber ?? string.Empty).Trim()).Append('|')
+                        .Append((t.Title ?? string.Empty).Trim()).Append('|')
+                        .Append((t.Artist ?? string.Empty).Trim()).Append('|')
+                        .Append((t.Album ?? string.Empty).Trim()).Append('|')
+                        .Append((t.Date ?? string.Empty).Trim()).Append('|')
+                        .Append((t.Genre ?? string.Empty).Trim()).Append('|')
+                        .Append((t.Comment ?? string.Empty).Trim()).Append('|')
+                        .Append((t.DurationOverride ?? string.Empty).Trim()).Append('|')
+                        .Append(t.BitRateKbpsOverride.ToString(CultureInfo.InvariantCulture))
+                        .Append('\n');
+                }
+            }
+
+            string hash8;
+            using (SHA256 sha = SHA256.Create())
+            {
+                byte[] bytes = Encoding.UTF8.GetBytes(canonical.ToString());
+                byte[] digest = sha.ComputeHash(bytes);
+                StringBuilder hex = new StringBuilder(8);
+                for (int i = 0; i < 4; i++)
+                {
+                    hex.Append(digest[i].ToString("x2", CultureInfo.InvariantCulture));
+                }
+                hash8 = hex.ToString();
+            }
+
+            string baseDir = null;
+            if (!string.IsNullOrEmpty(req.OutputDir))
+            {
+                baseDir = SafeFullPath(req.OutputDir);
+            }
+            if (string.IsNullOrEmpty(baseDir) && resolvedTracks != null && resolvedTracks.Count > 0)
+            {
+                string firstPath = !string.IsNullOrEmpty(resolvedTracks[0].DtsPath)
+                    ? resolvedTracks[0].DtsPath
+                    : resolvedTracks[0].SourcePath;
+                if (!string.IsNullOrEmpty(firstPath))
+                {
+                    string fullFirst = SafeFullPath(firstPath);
+                    if (!string.IsNullOrEmpty(fullFirst))
+                    {
+                        baseDir = Path.GetDirectoryName(fullFirst);
+                    }
+                }
+            }
+            if (string.IsNullOrEmpty(baseDir))
+            {
+                baseDir = Path.GetTempPath();
+            }
+
+            return Path.Combine(baseDir, "_work_" + hash8);
+        }
+
+        /// <summary>
+        /// Performs deterministic preflight validation without invoking any external encoders.
+        /// Checks preset validity, input files, format compatibility, template syntax, and output paths.
+        /// </summary>
+        public static ValidationResult ValidateRequest(PipelineRequest req, string customPresetsFilePath)
+        {
+            ValidationResult result = new ValidationResult();
+            if (req == null)
+            {
+                AddIssue(result.Errors, "error", "null_request", "request", "Pipeline request is null.");
+                return result;
+            }
+
+            result.PresetId = req.PresetId ?? string.Empty;
+            result.Deterministic = req.Deterministic;
+
+            ConversionPreset activePreset = null;
+            if (!string.IsNullOrEmpty(req.PresetId))
+            {
+                try
+                {
+                    activePreset = PresetCatalog.FindPreset(req.PresetId, customPresetsFilePath);
+                    if (activePreset == null)
+                    {
+                        AddIssue(result.Errors, "error", "unknown_preset", "presetId",
+                            "Unknown preset '" + req.PresetId + "'.");
+                    }
+                    else if (string.Equals(activePreset.AudioMode, PresetCatalog.AudioModeQuadTo51Dts, StringComparison.OrdinalIgnoreCase))
+                    {
+                        AddIssue(result.Warnings, "warning", "quad_channel_mapping", "presetId",
+                            "Preset '" + activePreset.Id + "' expects 4.0 quad sources with 6-channel mapping (ensure silent C/LFE channels are supplied for SurCode).");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    AddIssue(result.Errors, "error", "presets_file_error", "presetId", ex.Message);
+                }
+            }
+
+            List<TrackSpec> resolved = BuildResolvedTracks(req);
+            result.TrackCount = resolved.Count;
+
+            if (resolved.Count == 0)
+            {
+                AddIssue(result.Errors, "error", "no_tracks", "tracks", "At least one audio track is required.");
+            }
+
+            bool hasDtsDirect = false;
+            bool hasAc3Direct = false;
+            bool hasConvertInput = false;
+
+            for (int i = 0; i < resolved.Count; i++)
+            {
+                TrackSpec t = resolved[i];
+                string field = "tracks[" + i.ToString(CultureInfo.InvariantCulture) + "]";
+                string path = !string.IsNullOrEmpty(t.DtsPath) ? t.DtsPath : t.SourcePath;
+
+                if (string.IsNullOrEmpty(path))
+                {
+                    AddIssue(result.Errors, "error", "missing_track_path", field,
+                        "Track " + (i + 1) + " has no sourcePath or dtsPath.");
+                    continue;
+                }
+
+                if (HasInvalidPathChars(path))
+                {
+                    AddIssue(result.Errors, "error", "invalid_track_path", field,
+                        "Track " + (i + 1) + " path contains invalid characters: " + path);
+                    continue;
+                }
+
+                if (!File.Exists(path))
+                {
+                    AddIssue(result.Errors, "error", "missing_file", field,
+                        "Track " + (i + 1) + " file not found: " + path);
+                }
+
+                string ext = Path.GetExtension(path).ToLowerInvariant();
+                bool isSupported = ext == ".wav" || ext == ".flac" || ext == ".w64" || ext == ".dts" || ext == ".ac3";
+                if (!isSupported)
+                {
+                    AddIssue(result.Errors, "error", "unsupported_format", field,
+                        "Track " + (i + 1) + " has unsupported audio extension '" + ext + "' (" + Path.GetFileName(path) + "). Supported: .wav, .flac, .w64, .dts, .ac3.");
+                }
+                else
+                {
+                    if (ext == ".dts") hasDtsDirect = true;
+                    else if (ext == ".ac3") hasAc3Direct = true;
+                    else hasConvertInput = true;
+
+                    if (activePreset != null)
+                    {
+                        if (string.Equals(activePreset.AudioMode, PresetCatalog.AudioModeDtsPassthrough, StringComparison.OrdinalIgnoreCase) && ext != ".dts")
+                        {
+                            AddIssue(result.Errors, "error", "preset_format_mismatch", field,
+                                "Preset '" + activePreset.Id + "' requires plain core .dts inputs, but track " + (i + 1) + " is '" + ext + "'.");
+                        }
+                        else if (string.Equals(activePreset.AudioMode, PresetCatalog.AudioModeAc3Passthrough, StringComparison.OrdinalIgnoreCase) && ext != ".ac3")
+                        {
+                            AddIssue(result.Errors, "error", "preset_format_mismatch", field,
+                                "Preset '" + activePreset.Id + "' requires .ac3 inputs, but track " + (i + 1) + " is '" + ext + "'.");
+                        }
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(t.DurationOverride) && !IsValidClockDuration(t.DurationOverride))
+                {
+                    AddIssue(result.Errors, "error", "invalid_duration", field + ".durationOverride",
+                        "Track " + (i + 1) + " durationOverride '" + t.DurationOverride + "' is not a valid clock duration (expected HH:MM:SS.mmm or MM:SS).");
+                }
+            }
+
+            if (hasDtsDirect && hasAc3Direct)
+            {
+                AddIssue(result.Errors, "error", "conflicting_audio_formats", "tracks",
+                    "Cannot mix direct .dts and .ac3 tracks in a single DVD title.");
+            }
+            if (hasConvertInput && hasAc3Direct)
+            {
+                AddIssue(result.Errors, "error", "conflicting_audio_formats", "tracks",
+                    "Cannot mix WAV/FLAC/W64 (converted to DTS) with .ac3 tracks in a single DVD title.");
+            }
+            if (hasConvertInput && hasDtsDirect)
+            {
+                AddIssue(result.Warnings, "warning", "mixed_passthrough_and_convert", "tracks",
+                    "Mixing converted WAV/FLAC/W64 tracks with direct .dts tracks; ensure sample rate, channels, and bitrate match.");
+            }
+
+            bool isAc3Mode = activePreset != null &&
+                string.Equals(activePreset.AudioMode, PresetCatalog.AudioModeAc3Passthrough, StringComparison.OrdinalIgnoreCase);
+            if (!isAc3Mode)
+            {
+                if (req.DtsBitrateKbps < 0 || req.DtsBitrateKbps > 1536)
+                {
+                    AddIssue(result.Errors, "error", "invalid_bitrate", "dtsBitrateKbps",
+                        "Invalid DTS bitrate " + req.DtsBitrateKbps + " kbps (expected 768 or 1536 kbps).");
+                }
+                else if (req.DtsBitrateKbps > 0 && req.DtsBitrateKbps != 768 && req.DtsBitrateKbps != 1536)
+                {
+                    AddIssue(result.Warnings, "warning", "nonstandard_dts_bitrate", "dtsBitrateKbps",
+                        "Non-standard DTS bitrate " + req.DtsBitrateKbps + " kbps; SurCode DVD-DTS typically uses 768 or 1536 kbps.");
+                }
+            }
+
+            if (!string.IsNullOrEmpty(req.CoverImagePath) &&
+                !string.Equals(req.CoverImagePath, "DEFAULT", StringComparison.OrdinalIgnoreCase))
+            {
+                if (HasInvalidPathChars(req.CoverImagePath))
+                {
+                    AddIssue(result.Errors, "error", "invalid_cover_path", "coverImagePath",
+                        "Cover image path contains invalid characters: " + req.CoverImagePath);
+                }
+                else if (!File.Exists(req.CoverImagePath))
+                {
+                    AddIssue(result.Errors, "error", "missing_cover", "coverImagePath",
+                        "Cover image file not found: " + req.CoverImagePath);
+                }
+            }
+
+            ValidateTemplate(req.Template, result);
+
+            if (!string.IsNullOrEmpty(req.DtsOutputDir))
+            {
+                if (HasInvalidPathChars(req.DtsOutputDir))
+                {
+                    AddIssue(result.Errors, "error", "invalid_dts_dir", "dtsOutputDir",
+                        "DTS output directory contains invalid characters: " + req.DtsOutputDir);
+                }
+                else if (File.Exists(req.DtsOutputDir))
+                {
+                    AddIssue(result.Errors, "error", "dts_dir_is_file", "dtsOutputDir",
+                        "DTS output directory points to an existing file: " + req.DtsOutputDir);
+                }
+            }
+
+            if (!req.ConvertOnly)
+            {
+                if (!string.IsNullOrEmpty(req.OutputDir))
+                {
+                    if (HasInvalidPathChars(req.OutputDir))
+                    {
+                        AddIssue(result.Errors, "error", "invalid_output_dir", "outputDir",
+                            "Output directory contains invalid characters: " + req.OutputDir);
+                    }
+                    else if (File.Exists(req.OutputDir))
+                    {
+                        AddIssue(result.Errors, "error", "output_dir_is_file", "outputDir",
+                            "Output directory points to an existing file: " + req.OutputDir);
+                    }
+                    else if (!Directory.Exists(req.OutputDir))
+                    {
+                        AddIssue(result.Warnings, "warning", "output_dir_will_be_created", "outputDir",
+                            "Output directory does not exist yet and will be created: " + req.OutputDir);
+                    }
+                }
+                else if (resolved.Count > 0)
+                {
+                    AddIssue(result.Warnings, "warning", "output_dir_defaulted", "outputDir",
+                        "outputDir not specified; defaults to the first track's parent directory.");
+                }
+
+                if (req.BuildIso && !string.IsNullOrEmpty(req.IsoPath))
+                {
+                    if (HasInvalidPathChars(req.IsoPath))
+                    {
+                        AddIssue(result.Errors, "error", "invalid_iso_path", "isoPath",
+                            "ISO path contains invalid characters: " + req.IsoPath);
+                    }
+                    else if (Directory.Exists(req.IsoPath))
+                    {
+                        AddIssue(result.Errors, "error", "iso_path_is_directory", "isoPath",
+                            "ISO path points to an existing directory: " + req.IsoPath);
+                    }
+                    else if (!req.IsoPath.EndsWith(".iso", StringComparison.OrdinalIgnoreCase))
+                    {
+                        AddIssue(result.Warnings, "warning", "iso_extension", "isoPath",
+                            "Output ISO path does not end with '.iso': " + req.IsoPath);
+                    }
+                }
+
+                if (req.BuildIso && !string.IsNullOrEmpty(req.VolumeLabel) && req.VolumeLabel.Length > 32)
+                {
+                    AddIssue(result.Warnings, "warning", "volume_label_too_long", "volumeLabel",
+                        "Volume label exceeds 32 characters and may be truncated by ISO9660/UDF tools.");
+                }
+            }
+
+            if (resolved.Count > 0)
+            {
+                try
+                {
+                    result.DeterministicWorkDir = ComputeDeterministicWorkDir(req, resolved);
+                }
+                catch { }
+            }
+
+            return result;
+        }
+
+        private static void ValidateTemplate(string template, ValidationResult result)
+        {
+            if (template == null)
+            {
+                return;
+            }
+            if (template.Trim().Length == 0)
+            {
+                AddIssue(result.Warnings, "warning", "empty_template", "template",
+                    "Template is empty; default template will be used.");
+                return;
+            }
+
+            string normalized = template.Replace("\r\n", "\n").Replace("\n", "\r\n").Replace("%cr%", "\r\n");
+            string[] lines = normalized.Split(new string[] { "\r\n" }, StringSplitOptions.None);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string mainPart = lines[i].Split('|')[0];
+                int percentCount = 0;
+                for (int c = 0; c < mainPart.Length; c++)
+                {
+                    if (mainPart[c] == '%') percentCount++;
+                }
+                if ((percentCount % 2) != 0)
+                {
+                    AddIssue(result.Errors, "error", "invalid_template", "template",
+                        "Template line " + (i + 1) + " has an unbalanced '%' placeholder token: " + mainPart);
+                }
+            }
+        }
+
+        private static bool IsValidClockDuration(string raw)
+        {
+            string s = (raw ?? string.Empty).Trim();
+            string[] parts = s.Split(':');
+            if (parts.Length < 2 || parts.Length > 3) return false;
+            for (int i = 0; i < parts.Length - 1; i++)
+            {
+                int v;
+                if (!int.TryParse(parts[i], NumberStyles.None, CultureInfo.InvariantCulture, out v) || v < 0)
+                {
+                    return false;
+                }
+            }
+            double sec;
+            if (!double.TryParse(parts[parts.Length - 1], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out sec) || sec < 0)
+            {
+                return false;
+            }
+            return true;
+        }
+
+        private static bool HasInvalidPathChars(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return false;
+            char[] invalid = Path.GetInvalidPathChars();
+            for (int i = 0; i < invalid.Length; i++)
+            {
+                if (path.IndexOf(invalid[i]) >= 0) return true;
+            }
+            return false;
+        }
+
+        private static void AddIssue(List<ValidationIssue> target, string severity, string code, string field, string message)
+        {
+            ValidationIssue issue = new ValidationIssue();
+            issue.Severity = severity;
+            issue.Code = code;
+            issue.Field = field;
+            issue.Message = message;
+            target.Add(issue);
+        }
+
+        private static string NormalizeToken(string value)
+        {
+            return (value ?? string.Empty).Trim().ToLowerInvariant();
+        }
+
+        private static string NormalizePathKey(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return string.Empty;
+            string trimmed = path.Trim();
+            if (string.Equals(trimmed, "DEFAULT", StringComparison.OrdinalIgnoreCase)) return "default";
+            string resolved = SafeFullPath(trimmed);
+            if (!string.IsNullOrEmpty(resolved)) trimmed = resolved;
+            return trimmed.Replace('\\', '/').ToLowerInvariant();
+        }
+
+        private static string SafeFullPath(string path)
+        {
+            if (string.IsNullOrEmpty(path) || HasInvalidPathChars(path)) return null;
+            try
+            {
+                return Path.GetFullPath(path);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static string TrimOrNull(string value)
+        {
+            return value == null ? null : value.Trim();
         }
 
         /// <summary>
@@ -274,22 +721,36 @@ namespace DtsDvdMuxer.Core
 
             PipelineReport report = new PipelineReport();
             bool createdTempWorkDir = false;
-            string workDir = !string.IsNullOrEmpty(req.WorkDirOverride)
-                ? Path.GetFullPath(req.WorkDirOverride)
-                : Path.Combine(Path.GetTempPath(), "DDM_" + Guid.NewGuid().ToString("N").Substring(0, 6));
-
-            if (string.IsNullOrEmpty(req.WorkDirOverride))
+            List<TrackSpec> preResolved = BuildResolvedTracks(req);
+            string workDir;
+            if (!string.IsNullOrEmpty(req.WorkDirOverride))
             {
+                workDir = Path.GetFullPath(req.WorkDirOverride);
+            }
+            else if (req.Deterministic)
+            {
+                workDir = ComputeDeterministicWorkDir(req, preResolved);
+                createdTempWorkDir = true;
+            }
+            else
+            {
+                workDir = Path.Combine(Path.GetTempPath(), "DDM_" + Guid.NewGuid().ToString("N").Substring(0, 6));
                 createdTempWorkDir = true;
             }
             report.WorkDir = workDir;
 
             try
             {
-                List<TrackSpec> resolvedTracks = BuildResolvedTracks(req);
+                List<TrackSpec> resolvedTracks = preResolved;
                 if (resolvedTracks.Count == 0)
                 {
                     throw new InvalidOperationException("No input audio tracks provided.");
+                }
+                if (logger != null && (req.Deterministic || !string.IsNullOrEmpty(req.PresetId)))
+                {
+                    logger.Log("Mode: deterministic=" + (req.Deterministic ? "true" : "false") +
+                        ", preset=" + (string.IsNullOrEmpty(req.PresetId) ? "(none)" : req.PresetId) +
+                        ", workDir=" + workDir);
                 }
 
                 bool needsSurcodeConversion = false;

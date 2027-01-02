@@ -42,6 +42,7 @@
   <ItemGroup>
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Core\Models.cs" />
+    <Compile Include="Core\Presets.cs" />
     <Compile Include="Core\JsonUtil.cs" />
     <Compile Include="Core\TimingMath.cs" />
     <Compile Include="Core\ProcessRunner.cs" />

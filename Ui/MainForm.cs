@@ -22,6 +22,8 @@ namespace DtsDvdMuxer.Ui
         private PictureBox _picPreview;
         private Label _lblPreviewCaption;
 
+        private ComboBox _cboPreset;
+        private Button _btnApplyPreset;
         private TextBox _txtArtist;
         private TextBox _txtAlbum;
         private TextBox _txtOutDir;
@@ -41,13 +43,20 @@ namespace DtsDvdMuxer.Ui
 
         private CheckBox _chkOverwriteDts;
         private CheckBox _chkBuildIso;
+        private CheckBox _chkKeepTemp;
+        private CheckBox _chkDeterministic;
+        private CheckBox _chkAutoNumbers;
+        private CheckBox _chkTrackNumberTotal;
 
         private Button _btnConvertOnly;
         private Button _btnBuildAll;
+        private Button _btnDeterministicBuild;
+        private Button _btnValidate;
         private Button _btnCancel;
         private Button _btnDoctor;
         private Button _btnLoadJson;
         private Button _btnSaveJson;
+        private Button _btnSavePlan;
         private Button _btnOpenOutput;
 
         private ProgressBar _progressBar;
@@ -67,9 +76,23 @@ namespace DtsDvdMuxer.Ui
             public string Format;
         }
 
+        private sealed class PresetListItem
+        {
+            public ConversionPreset Preset;
+
+            public override string ToString()
+            {
+                return Preset != null ? (Preset.Id + " - " + Preset.DisplayName) : string.Empty;
+            }
+        }
+
         private static readonly float SystemScale = GetSystemScale();
 
         private readonly List<TrackRowItem> _rows = new List<TrackRowItem>();
+        private string _activePresetId = "dts-1536-iso";
+        private string _activeTemplate = PipelineRequest.DefaultTemplate;
+        private int _activeDtsBitrateKbps = 1536;
+        private string _activeVolumeLabel = "DVD";
 
         public MainForm(PipelineRequest preload)
         {
@@ -252,7 +275,7 @@ namespace DtsDvdMuxer.Ui
             panel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             panel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            for (int i = 0; i < 9; i++)
+            for (int i = 0; i < 10; i++)
             {
                 // The preview (row 2) absorbs whatever height the other rows leave over.
                 panel.RowStyles.Add(i == 2 ? new RowStyle(SizeType.Percent, 100f) : new RowStyle(SizeType.AutoSize));
@@ -304,27 +327,72 @@ namespace DtsDvdMuxer.Ui
             panel.Controls.Add(_lblPreviewCaption, 0, 3);
             panel.SetColumnSpan(_lblPreviewCaption, 3);
 
+            Label lblPreset = new Label();
+            lblPreset.Text = "Preset:";
+            lblPreset.AutoSize = true;
+            lblPreset.Anchor = AnchorStyles.Left;
+            panel.Controls.Add(lblPreset, 0, 4);
+
+            _cboPreset = new ComboBox();
+            _cboPreset.DropDownStyle = ComboBoxStyle.DropDownList;
+            _cboPreset.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            _cboPreset.Margin = ScaledPadding(2, 2);
+            List<ConversionPreset> builtIns = PresetCatalog.GetBuiltInPresets();
+            for (int i = 0; i < builtIns.Count; i++)
+            {
+                _cboPreset.Items.Add(new PresetListItem { Preset = builtIns[i] });
+            }
+            if (_cboPreset.Items.Count > 0)
+            {
+                _cboPreset.SelectedIndex = 0;
+            }
+            panel.Controls.Add(_cboPreset, 1, 4);
+
+            _btnApplyPreset = NewButton("Apply Preset");
+            panel.Controls.Add(_btnApplyPreset, 2, 4);
+
             _btnBrowseOutDir = NewButton("Folder...");
             _btnBrowseDtsDir = NewButton("Folder...");
-            _txtArtist = AddFieldRow(panel, 4, "Artist:", null);
-            _txtAlbum = AddFieldRow(panel, 5, "Album:", null);
-            _txtOutDir = AddFieldRow(panel, 6, "Output Dir:", _btnBrowseOutDir);
-            _txtDtsDir = AddFieldRow(panel, 7, "DTS Dir:", _btnBrowseDtsDir);
+            _txtArtist = AddFieldRow(panel, 5, "Artist:", null);
+            _txtAlbum = AddFieldRow(panel, 6, "Album:", null);
+            _txtOutDir = AddFieldRow(panel, 7, "Output Dir:", _btnBrowseOutDir);
+            _txtDtsDir = AddFieldRow(panel, 8, "DTS Dir:", _btnBrowseDtsDir);
 
             _chkOverwriteDts = new CheckBox();
-            _chkOverwriteDts.Text = "Overwrite existing .dts files";
+            _chkOverwriteDts.Text = "Overwrite .dts";
             _chkOverwriteDts.Checked = true;
             _chkOverwriteDts.AutoSize = true;
 
             _chkBuildIso = new CheckBox();
-            _chkBuildIso.Text = "Create DVD.iso (ImgBurn)";
+            _chkBuildIso.Text = "Create DVD.iso";
             _chkBuildIso.Checked = true;
             _chkBuildIso.AutoSize = true;
 
-            FlowLayoutPanel options = NewButtonRow(_chkOverwriteDts, _chkBuildIso);
-            panel.Controls.Add(options, 0, 8);
+            _chkKeepTemp = new CheckBox();
+            _chkKeepTemp.Text = "Keep temp";
+            _chkKeepTemp.Checked = false;
+            _chkKeepTemp.AutoSize = true;
+
+            _chkDeterministic = new CheckBox();
+            _chkDeterministic.Text = "Deterministic";
+            _chkDeterministic.Checked = false;
+            _chkDeterministic.AutoSize = true;
+
+            _chkAutoNumbers = new CheckBox();
+            _chkAutoNumbers.Text = "Auto #";
+            _chkAutoNumbers.Checked = false;
+            _chkAutoNumbers.AutoSize = true;
+
+            _chkTrackNumberTotal = new CheckBox();
+            _chkTrackNumberTotal.Text = "Total #";
+            _chkTrackNumberTotal.Checked = false;
+            _chkTrackNumberTotal.AutoSize = true;
+
+            FlowLayoutPanel options = NewButtonRow(
+                _chkOverwriteDts, _chkBuildIso, _chkKeepTemp, _chkDeterministic, _chkAutoNumbers, _chkTrackNumberTotal);
+            panel.Controls.Add(options, 0, 9);
             panel.SetColumnSpan(options, 3);
-            panel.RowCount = 9;
+            panel.RowCount = 10;
             return panel;
         }
 
@@ -404,15 +472,19 @@ namespace DtsDvdMuxer.Ui
             _btnBuildAll.ForeColor = Color.White;
             _btnBuildAll.FlatStyle = FlatStyle.Flat;
             _btnBuildAll.Font = new Font(Font, FontStyle.Bold);
+            _btnDeterministicBuild = NewButton("Deterministic Build");
             _btnConvertOnly = NewButton("Convert WAV -> DTS Only");
+            _btnValidate = NewButton("Validate");
             _btnCancel = NewButton("Cancel");
             _btnCancel.Enabled = false;
             _btnLoadJson = NewButton("Load Job JSON...");
             _btnSaveJson = NewButton("Export Job JSON...");
+            _btnSavePlan = NewButton("Save Plan JSON...");
             _btnOpenOutput = NewButton("Open Output");
             _btnOpenOutput.Enabled = false;
             FlowLayoutPanel actionRow = NewButtonRow(
-                _btnBuildAll, _btnConvertOnly, _btnCancel, _btnLoadJson, _btnSaveJson, _btnOpenOutput);
+                _btnBuildAll, _btnDeterministicBuild, _btnConvertOnly, _btnValidate, _btnCancel,
+                _btnLoadJson, _btnSaveJson, _btnSavePlan, _btnOpenOutput);
 
             _progressBar = new ProgressBar();
             _progressBar.Height = Scaled(18);
@@ -449,6 +521,7 @@ namespace DtsDvdMuxer.Ui
         private void WireEvents()
         {
             _btnDoctor.Click += delegate { RunDoctorDialog(); };
+            _btnApplyPreset.Click += delegate { ApplySelectedPreset(); };
 
             _btnBrowseCover.Click += delegate
             {
@@ -578,8 +651,14 @@ namespace DtsDvdMuxer.Ui
                 UpdatePreviewSlide();
             };
 
-            _btnConvertOnly.Click += delegate { StartExecution(true); };
-            _btnBuildAll.Click += delegate { StartExecution(false); };
+            _btnConvertOnly.Click += delegate { StartExecution(true, false); };
+            _btnBuildAll.Click += delegate { StartExecution(false, false); };
+            _btnDeterministicBuild.Click += delegate
+            {
+                _chkDeterministic.Checked = true;
+                StartExecution(false, true);
+            };
+            _btnValidate.Click += delegate { RunValidationDialog(); };
             _btnCancel.Click += delegate
             {
                 if (_cancelToken != null) _cancelToken.Cancel();
@@ -588,6 +667,7 @@ namespace DtsDvdMuxer.Ui
             };
             _btnLoadJson.Click += delegate { LoadJsonDialog(); };
             _btnSaveJson.Click += delegate { SaveJsonDialog(); };
+            _btnSavePlan.Click += delegate { SavePlanJsonDialog(); };
             _btnOpenOutput.Click += delegate
             {
                 string dir = _txtOutDir.Text.Trim();
@@ -712,7 +792,8 @@ namespace DtsDvdMuxer.Ui
 
                 string text = SlideRenderer.CreateImageText(
                     artist, album, "", "", "", title, trackNum,
-                    PipelineRequest.DefaultTemplate, titles, idx);
+                    string.IsNullOrEmpty(_activeTemplate) ? PipelineRequest.DefaultTemplate : _activeTemplate,
+                    titles, idx);
 
                 string cover = string.IsNullOrWhiteSpace(_txtCoverPath.Text) ? "DEFAULT" : _txtCoverPath.Text.Trim();
                 Image old = _picPreview.Image;
@@ -737,10 +818,17 @@ namespace DtsDvdMuxer.Ui
             req.Album = _txtAlbum.Text.Trim();
             req.OutputDir = string.IsNullOrWhiteSpace(_txtOutDir.Text) ? null : _txtOutDir.Text.Trim();
             req.DtsOutputDir = string.IsNullOrWhiteSpace(_txtDtsDir.Text) ? null : _txtDtsDir.Text.Trim();
+            req.PresetId = string.IsNullOrEmpty(_activePresetId) ? null : _activePresetId;
+            req.Template = string.IsNullOrEmpty(_activeTemplate) ? PipelineRequest.DefaultTemplate : _activeTemplate;
+            req.DtsBitrateKbps = _activeDtsBitrateKbps;
+            req.VolumeLabel = string.IsNullOrEmpty(_activeVolumeLabel) ? "DVD" : _activeVolumeLabel;
             req.OverwriteDts = _chkOverwriteDts.Checked;
             req.BuildIso = !convertOnly && _chkBuildIso.Checked;
+            req.KeepTemp = _chkKeepTemp.Checked;
+            req.Deterministic = _chkDeterministic.Checked;
+            req.AutoTrackNumbers = _chkAutoNumbers.Checked;
+            req.TrackNumberTotal = _chkTrackNumberTotal.Checked;
             req.ConvertOnly = convertOnly;
-            req.VolumeLabel = "DVD";
 
             for (int i = 0; i < _rows.Count; i++)
             {
@@ -753,6 +841,53 @@ namespace DtsDvdMuxer.Ui
             return req;
         }
 
+        private void ApplySelectedPreset()
+        {
+            PresetListItem item = _cboPreset.SelectedItem as PresetListItem;
+            if (item == null || item.Preset == null) return;
+
+            ConversionPreset p = item.Preset;
+            PipelineRequest req = BuildRequestFromUi(p.ConvertOnly);
+            PresetCatalog.ApplyPreset(req, p, true);
+
+            _activePresetId = req.PresetId;
+            _activeTemplate = string.IsNullOrEmpty(req.Template) ? PipelineRequest.DefaultTemplate : req.Template;
+            _activeDtsBitrateKbps = req.DtsBitrateKbps > 0 ? req.DtsBitrateKbps : 1536;
+            _activeVolumeLabel = string.IsNullOrEmpty(req.VolumeLabel) ? "DVD" : req.VolumeLabel;
+
+            _chkOverwriteDts.Checked = req.OverwriteDts;
+            _chkBuildIso.Checked = req.BuildIso;
+            _chkKeepTemp.Checked = req.KeepTemp;
+            _chkAutoNumbers.Checked = req.AutoTrackNumbers;
+            _chkTrackNumberTotal.Checked = req.TrackNumberTotal;
+
+            UpdatePreviewSlide();
+            _lblStatus.Text = "Applied preset: " + p.Id + " (" + p.DisplayName + ")";
+            AppendLog("Applied preset '" + p.Id + "': mode=" + p.AudioMode +
+                ", bitrate=" + _activeDtsBitrateKbps + "kbps, iso=" + req.BuildIso +
+                ", keepTemp=" + req.KeepTemp + ", auto#=" + req.AutoTrackNumbers +
+                ", total#=" + req.TrackNumberTotal + ", label=" + _activeVolumeLabel);
+            if (!string.IsNullOrEmpty(p.Notes))
+            {
+                AppendLog("  Note: " + p.Notes);
+            }
+        }
+
+        private void SelectPresetInCombo(string presetId)
+        {
+            if (string.IsNullOrEmpty(presetId) || _cboPreset == null) return;
+            for (int i = 0; i < _cboPreset.Items.Count; i++)
+            {
+                PresetListItem item = _cboPreset.Items[i] as PresetListItem;
+                if (item != null && item.Preset != null &&
+                    string.Equals(item.Preset.Id, presetId, StringComparison.OrdinalIgnoreCase))
+                {
+                    _cboPreset.SelectedIndex = i;
+                    return;
+                }
+            }
+        }
+
         private void LoadRequestIntoUi(PipelineRequest req)
         {
             _txtCoverPath.Text = string.Equals(req.CoverImagePath, "DEFAULT", StringComparison.OrdinalIgnoreCase)
@@ -762,8 +897,17 @@ namespace DtsDvdMuxer.Ui
             _txtAlbum.Text = req.Album ?? string.Empty;
             _txtOutDir.Text = req.OutputDir ?? string.Empty;
             _txtDtsDir.Text = req.DtsOutputDir ?? string.Empty;
+            _activePresetId = req.PresetId;
+            _activeTemplate = string.IsNullOrEmpty(req.Template) ? PipelineRequest.DefaultTemplate : req.Template;
+            _activeDtsBitrateKbps = req.DtsBitrateKbps > 0 ? req.DtsBitrateKbps : 1536;
+            _activeVolumeLabel = string.IsNullOrEmpty(req.VolumeLabel) ? "DVD" : req.VolumeLabel;
+            SelectPresetInCombo(req.PresetId);
             _chkOverwriteDts.Checked = req.OverwriteDts;
             _chkBuildIso.Checked = req.BuildIso;
+            _chkKeepTemp.Checked = req.KeepTemp;
+            _chkDeterministic.Checked = req.Deterministic;
+            _chkAutoNumbers.Checked = req.AutoTrackNumbers;
+            _chkTrackNumberTotal.Checked = req.TrackNumberTotal;
 
             _rows.Clear();
             List<TrackSpec> resolved = DvdAuthorPipeline.BuildResolvedTracks(req);
@@ -815,7 +959,7 @@ namespace DtsDvdMuxer.Ui
             }
         }
 
-        private void StartExecution(bool convertOnly)
+        private void StartExecution(bool convertOnly, bool forceDeterministic)
         {
             if (_worker != null && _worker.IsBusy) return;
             if (_rows.Count == 0)
@@ -825,6 +969,10 @@ namespace DtsDvdMuxer.Ui
             }
 
             PipelineRequest req = BuildRequestFromUi(convertOnly);
+            if (forceDeterministic)
+            {
+                req.Deterministic = true;
+            }
             if (!convertOnly && string.IsNullOrEmpty(req.OutputDir))
             {
                 req.OutputDir = Path.GetDirectoryName(_rows[0].SourcePath);
@@ -834,7 +982,10 @@ namespace DtsDvdMuxer.Ui
             _txtLog.Clear();
             _progressBar.Value = 0;
             _btnBuildAll.Enabled = false;
+            _btnDeterministicBuild.Enabled = false;
             _btnConvertOnly.Enabled = false;
+            _btnValidate.Enabled = false;
+            _btnApplyPreset.Enabled = false;
             _btnCancel.Enabled = true;
             _btnOpenOutput.Enabled = false;
 
@@ -847,7 +998,10 @@ namespace DtsDvdMuxer.Ui
             _worker.RunWorkerCompleted += delegate(object s, RunWorkerCompletedEventArgs e)
             {
                 _btnBuildAll.Enabled = true;
+                _btnDeterministicBuild.Enabled = true;
                 _btnConvertOnly.Enabled = true;
+                _btnValidate.Enabled = true;
+                _btnApplyPreset.Enabled = true;
                 _btnCancel.Enabled = false;
 
                 PipelineReport report = e.Error != null ? null : (e.Result as PipelineReport);
@@ -930,6 +1084,111 @@ namespace DtsDvdMuxer.Ui
                     File.WriteAllText(sfd.FileName, JsonUtil.Serialize(req, true), Encoding.UTF8);
                     AppendLog("Exported job JSON -> " + sfd.FileName);
                 }
+            }
+        }
+
+        private void RunValidationDialog()
+        {
+            PipelineRequest req = BuildRequestFromUi(false);
+            ValidationResult result = DvdAuthorPipeline.ValidateRequest(req, null);
+            StringBuilder sb = new StringBuilder();
+            sb.AppendFormat(
+                CultureInfo.InvariantCulture,
+                "Validation {0}: {1} error(s), {2} warning(s)\r\n",
+                result.Ok ? "PASSED" : "FAILED",
+                result.Errors.Count,
+                result.Warnings.Count);
+            if (!string.IsNullOrEmpty(result.DeterministicWorkDir))
+            {
+                sb.AppendLine("Deterministic workDir: " + result.DeterministicWorkDir);
+            }
+            for (int i = 0; i < result.Errors.Count; i++)
+            {
+                ValidationIssue err = result.Errors[i];
+                sb.AppendFormat(CultureInfo.InvariantCulture, "[ERROR] {0}: {1}\r\n", err.Code, err.Message);
+            }
+            for (int i = 0; i < result.Warnings.Count; i++)
+            {
+                ValidationIssue warn = result.Warnings[i];
+                sb.AppendFormat(CultureInfo.InvariantCulture, "[WARN] {0}: {1}\r\n", warn.Code, warn.Message);
+            }
+
+            AppendLog(sb.ToString().TrimEnd());
+            _lblStatus.Text = result.Ok
+                ? ("Validation passed (" + result.Warnings.Count.ToString(CultureInfo.InvariantCulture) + " warning(s)).")
+                : ("Validation failed (" + result.Errors.Count.ToString(CultureInfo.InvariantCulture) + " error(s)).");
+            MessageBox.Show(
+                this,
+                sb.ToString(),
+                "Preflight Validation",
+                MessageBoxButtons.OK,
+                result.Ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+        }
+
+        private void SavePlanJsonDialog()
+        {
+            PipelineRequest req = BuildRequestFromUi(false);
+            ValidationResult validation = DvdAuthorPipeline.ValidateRequest(req, null);
+            if (!validation.Ok)
+            {
+                RunValidationDialog();
+                return;
+            }
+
+            try
+            {
+                List<TrackSpec> resolved = DvdAuthorPipeline.BuildResolvedTracks(req);
+                ToolPaths tools = ToolLocator.Discover(req.ToolsDirOverride);
+                List<AudioProbeInfo> probes = new List<AudioProbeInfo>();
+                CancelToken cancel = new CancelToken();
+
+                for (int i = 0; i < resolved.Count; i++)
+                {
+                    TrackSpec t = resolved[i];
+                    if (!string.IsNullOrEmpty(t.DurationOverride))
+                    {
+                        AudioProbeInfo p = new AudioProbeInfo();
+                        p.FilePath = t.DtsPath ?? t.SourcePath;
+                        p.Duration = t.DurationOverride;
+                        int kbps = t.BitRateKbpsOverride > 0 ? t.BitRateKbpsOverride : 1509;
+                        p.BitRateKbps = kbps;
+                        p.BitRateString = kbps + " Kbps";
+                        p.AudioListFormat = "DTS | 48000Hz | " + p.BitRateString + " | 6Ch";
+                        probes.Add(p);
+                    }
+                    else
+                    {
+                        string f = Path.GetFullPath(t.DtsPath ?? t.SourcePath);
+                        probes.Add(MediaProber.Probe(tools, f, null, cancel));
+                    }
+                }
+
+                string workDir = req.Deterministic
+                    ? DvdAuthorPipeline.ComputeDeterministicWorkDir(req, resolved)
+                    : Path.Combine(Path.GetTempPath(), "DtsDvdMuxer_Plan");
+                PipelinePlan plan = DvdAuthorPipeline.ComputePlan(req, resolved, probes, workDir);
+
+                using (SaveFileDialog sfd = new SaveFileDialog())
+                {
+                    sfd.Filter = "Plan JSON|*.json";
+                    sfd.FileName = "plan.json";
+                    if (sfd.ShowDialog(this) == DialogResult.OK)
+                    {
+                        Dictionary<string, object> payload = new Dictionary<string, object>();
+                        payload["success"] = true;
+                        payload["presetId"] = req.PresetId ?? string.Empty;
+                        payload["deterministic"] = req.Deterministic;
+                        payload["plan"] = plan;
+                        File.WriteAllText(sfd.FileName, JsonUtil.Serialize(payload, true), Encoding.UTF8);
+                        AppendLog("Saved plan JSON -> " + sfd.FileName);
+                        _lblStatus.Text = "Saved plan JSON: " + Path.GetFileName(sfd.FileName);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                AppendLog("Save Plan failed: " + ex.Message);
+                MessageBox.Show(this, ex.Message, "Save Plan JSON Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 

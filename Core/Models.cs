@@ -110,6 +110,43 @@ namespace DtsDvdMuxer.Core
         public bool KeepTemp { get; set; }
         public string ToolsDirOverride { get; set; }
         public string WorkDirOverride { get; set; }
+        public string PresetId { get; set; }
+        public bool Deterministic { get; set; }
+    }
+
+    /// <summary>
+    /// Single diagnostic item returned by deterministic preflight validation.
+    /// </summary>
+    public sealed class ValidationIssue
+    {
+        public string Severity { get; set; }
+        public string Code { get; set; }
+        public string Field { get; set; }
+        public string Message { get; set; }
+    }
+
+    /// <summary>
+    /// Result of deterministic preflight validation (no external encoders invoked).
+    /// </summary>
+    public sealed class ValidationResult
+    {
+        public ValidationResult()
+        {
+            Errors = new List<ValidationIssue>();
+            Warnings = new List<ValidationIssue>();
+        }
+
+        public bool Ok
+        {
+            get { return Errors.Count == 0; }
+        }
+
+        public string PresetId { get; set; }
+        public bool Deterministic { get; set; }
+        public int TrackCount { get; set; }
+        public string DeterministicWorkDir { get; set; }
+        public List<ValidationIssue> Errors { get; set; }
+        public List<ValidationIssue> Warnings { get; set; }
     }
 
     /// <summary>
